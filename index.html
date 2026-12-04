@@ -40,7 +40,7 @@
   <label>Tolleranza <input id="tol" type="range" min="30" max="250" value="100"> <span id="tolv">100</span> ms</label>
 </div>
 <div class="row">
-  <label><input id="sound" type="checkbox" checked> Suono nel browser <small>(togli la spunta se la pianola suona già via fluidsynth)</small></label>
+  <label><input id="sound" type="checkbox" autocomplete="off"> Suono nel browser <small>(spunta solo se la pianola non suona già via fluidsynth; col metronomo a tempo il click si sente comunque)</small></label>
   <label>Calibrazione <input id="calib" type="number" value="0" step="5" style="width:5em"> ms <small>(se risulti sempre in ritardo o in anticipo con note giuste)</small></label>
 </div>
 <div class="row">
@@ -52,6 +52,7 @@
 <div id="status">Collega la pianola e premi Inizia.</div>
 <div id="score"></div>
 <div id="chips"></div>
+<div id="log" style="font:.8rem/1.4 monospace;color:#444;background:#f4f4f4;padding:.4rem .6rem;max-height:9rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere"></div>
 <p><small>Senza pianola puoi provare con la tastiera del PC: a w s e d f t g y h u j k = Do4 … Do5.</small></p>
 
 <script src="vendor/vexflow.js"></script>
@@ -145,6 +146,14 @@ function renderChips() {
 
 function setStatus(t) { $('status').textContent = t; }
 
+function log(msg) {
+  const box = $('log'), d = new Date(), p2 = (n) => String(n).padStart(2, '0');
+  const line = `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())} ${msg}`;
+  console.log('[LOG] ' + msg);
+  box.insertBefore(document.createTextNode(line + '\n'), box.firstChild);
+  while (box.childNodes.length > 40) box.removeChild(box.lastChild);
+}
+
 // ---------- Audio (metronomo e suono)
 function ensureAudio() {
   if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
@@ -224,11 +233,12 @@ function loop() {
 }
 
 // ---------- Note in ingresso (MIDI o tastiera del PC)
-function noteOn(midi, t) {
+function noteOn(midi, t, src) {
   if ($('sound').checked) playNote(midi);
   $('midi').dataset.last = T.noteName(midi);
-  if (!running || !session) return;
+  if (!running || !session) { log(`${src}: ${T.noteName(midi)} (${midi}) ricevuta ma nessun esercizio in corso: premi Inizia`); return; }
   const r = session.press(midi, t);
+  log(`${src}: ${T.noteName(midi)} (${midi}) -> ${r.type}${r.expected !== undefined ? ', attesa ' + T.noteName(r.expected) : ''}${r.offsetMs !== undefined ? ', ' + Math.round(r.offsetMs) + ' ms' : ''}`);
   if (r.type === 'wrong') setStatus(`Hai suonato ${T.noteName(midi)}, serve ${T.noteName(r.expected)}`);
   else if (mode === 'wait' && r.type === 'ok' && !session.finished) setStatus(`Bene! Ora ${T.noteName(targets[session.index].midi)}`);
   else if (mode === 'timed' && (r.type === 'early' || r.type === 'late')) setStatus(`${T.noteName(midi)}: ${r.type === 'early' ? 'presto' : 'tardi'} di ${Math.abs(Math.round(r.offsetMs))} ms`);
@@ -244,9 +254,12 @@ async function initMidi() {
     const names = [];
     for (const input of midiAccess.inputs.values()) {
       names.push(input.name);
+      //TODO: il log MIDI non è stato provato con la Q49 vera (in Chromium headless il permesso MIDI è negato): verificare nel browser che le note arrivino
+      log(`MIDI: ingresso "${input.name}" (${input.state}, ${input.connection})`);
       input.onmidimessage = (e) => {
         const [st, d1, d2] = e.data;
-        if ((st & 0xf0) === 0x90 && d2 > 0) noteOn(d1, e.timeStamp);
+        if (st !== 0xf8 && st !== 0xfe) log(`MIDI grezzo da "${input.name}": ${[...e.data].map((b) => b.toString(16).padStart(2, '0')).join(' ')}`);
+        if ((st & 0xf0) === 0x90 && d2 > 0) noteOn(d1, e.timeStamp, 'MIDI');
       };
     }
     $('midi').textContent = names.length ? 'MIDI: ' + names.join(', ') : 'MIDI: nessuna pianola trovata, collegala e ricarica.';
@@ -257,9 +270,11 @@ async function initMidi() {
 
 const KEYS = { a: 60, w: 61, s: 62, e: 63, d: 64, f: 65, t: 66, g: 67, y: 68, h: 69, u: 70, j: 71, k: 72 };
 addEventListener('keydown', (e) => {
-  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   const m = KEYS[e.key.toLowerCase()];
-  if (m !== undefined) noteOn(m, e.timeStamp);
+  if (m === undefined) return;
+  if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) { log(`Tastiera: "${e.key}" ignorata perché il focus è su un campo (${e.target.tagName}): clicca sullo spartito o fuori dai campi`); return; }
+  noteOn(m, e.timeStamp, 'Tastiera');
 });
 
 // ---------- Interfaccia
@@ -267,7 +282,7 @@ EXERCISES.forEach((x) => $('exercise').add(new Option(x.name)));
 $('exercise').onchange = loadExercise;
 $('mode').onchange = () => { stop(); renderScore(); };
 $('tol').oninput = () => { $('tolv').textContent = $('tol').value; };
-$('start').onclick = start;
+$('start').onclick = () => { start(); log(`Inizia: modalità ${mode}, ${targets.length} note, prima attesa ${T.noteName(targets[0].midi)}`); };
 $('stop').onclick = () => { stop(); renderScore(); setStatus('Fermato.'); };
 loadExercise();
 initMidi();
