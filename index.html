@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pianotrainer</title>
+<style>
+  :root { --ok:#00a040; --early:#ff8f00; --late:#8e24aa; --bad:#d50000; --cur:#1e5eff; }
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; background: #fafafa; color: #222; max-width: 980px; margin-inline: auto; }
+  h1 { margin: 0 0 8px; font-size: 1.4rem; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin: 8px 0; }
+  label { display: inline-flex; gap: 6px; align-items: center; }
+  select, input[type=number], button { font-size: 1rem; padding: 6px 10px; }
+  button { cursor: pointer; border: 0; border-radius: 6px; background: var(--cur); color: #fff; }
+  button.stop { background: #555; }
+  #score { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 8px; margin-top: 8px; }
+  #status { font-size: 1.3rem; min-height: 1.8em; margin: 10px 0 4px; font-weight: 600; }
+  #midi { color: #555; font-size: .9rem; }
+  #chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { padding: 4px 8px; border-radius: 6px; color: #fff; font-size: .9rem; }
+  .chip.ok { background: var(--ok); } .chip.early { background: var(--early); }
+  .chip.late { background: var(--late); } .chip.missed, .chip.pending { background: var(--bad); }
+  .legend span { padding: 2px 8px; border-radius: 6px; color: #fff; margin-right: 6px; font-size: .85rem; }
+  small { color: #666; }
+</style>
+</head>
+<body>
+<h1>Pianotrainer</h1>
+<div id="midi">MIDI: in attesa…</div>
+
+<div class="row">
+  <label>Esercizio <select id="exercise"></select></label>
+  <label>Modalità
+    <select id="mode">
+      <option value="wait">Aspetta la nota giusta</option>
+      <option value="timed">A tempo (metronomo)</option>
+    </select>
+  </label>
+  <label>BPM <input id="bpm" type="number" min="40" max="160" value="60" style="width:5em"></label>
+  <label>Tolleranza <input id="tol" type="range" min="30" max="250" value="100"> <span id="tolv">100</span> ms</label>
+</div>
+<div class="row">
+  <label><input id="sound" type="checkbox" checked> Suono nel browser <small>(togli la spunta se la pianola suona già via fluidsynth)</small></label>
+  <label>Calibrazione <input id="calib" type="number" value="0" step="5" style="width:5em"> ms <small>(se risulti sempre in ritardo o in anticipo con note giuste)</small></label>
+</div>
+<div class="row">
+  <button id="start">Inizia</button>
+  <button id="stop" class="stop" disabled>Ferma</button>
+  <span class="legend"><span style="background:var(--ok)">a tempo</span><span style="background:var(--early)">presto</span><span style="background:var(--late)">tardi</span><span style="background:var(--bad)">sbagliata / mancata</span></span>
+</div>
+
+<div id="status">Collega la pianola e premi Inizia.</div>
+<div id="score"></div>
+<div id="chips"></div>
+<p><small>Senza pianola puoi provare con la tastiera del PC: a w s e d f t g y h u j k = Do4 … Do5.</small></p>
+
+<script src="vendor/vexflow.js"></script>
+<script src="trainer.js"></script>
+<script>
+const T = window.Trainer;
+const COLORS = { ok: '#00a040', early: '#ff8f00', late: '#8e24aa', missed: '#d50000', wrong: '#d50000', current: '#1e5eff', idle: '#222' };
+
+// Per aggiungere un esercizio basta una voce: note "g4/q" (q=semiminima, 8=croma, h=minima, w=semibreve, "." puntata, r=pausa), battute separate da |.
+const EXERCISES = [
+  { name: 'Dalla foto: Sol, Mi, Do', timeSig: '2/4', beatsPerBar: 2, bpm: 60,
+    score: 'g4/q e4/8 c4/8 | g4/8 g4/8 e4/8 c4/8 | g4/q c4/q | c4/8 c4/8 c4/q | g4/8 g4/8 e4/8 c4/8 | g4/8 g4/8 e4/8 c4/8 | g4/q c4/q | c4/8 c4/8 c4/q' },
+  { name: 'Scala di Do', timeSig: '2/4', beatsPerBar: 2, bpm: 60,
+    score: 'c4/q d4/q | e4/q f4/q | g4/q a4/q | b4/q c5/q' },
+];
+
+const $ = (id) => document.getElementById(id);
+let ex, measures, targets, session = null, mode = 'wait', running = false, countIn = null;
+let audio = null, midiAccess = null, flash = null;
+
+// ---------- Esercizio e spartito
+function loadExercise() {
+  ex = EXERCISES[$('exercise').selectedIndex];
+  measures = T.parseExercise(ex.score);
+  targets = T.targetsOf(measures);
+  $('bpm').value = ex.bpm;
+  stop(); renderScore(); $('chips').innerHTML = ''; setStatus('Premi Inizia.');
+}
+
+function colorOf(i) {
+  if (session) {
+    const r = session.results[i];
+    if (r.status !== 'pending') return COLORS[r.status];
+    if (r.wrong.length) return COLORS.wrong;
+    if (mode === 'wait' && running && session.index === i) return COLORS.current;
+  } else if (mode === 'wait' && running && i === 0) return COLORS.current;
+  return COLORS.idle;
+}
+
+function renderScore() {
+  const VF = Vex.Flow;
+  const box = $('score');
+  box.innerHTML = '';
+  const perRow = 4, mw = 210, firstExtra = 70, rowH = 130;
+  const rows = Math.ceil(measures.length / perRow);
+  const W = 20 + firstExtra + perRow * mw, H = rows * rowH + 20;
+  const renderer = new VF.Renderer(box, VF.Renderer.Backends.SVG);
+  renderer.resize(W, H);
+  const svg = box.querySelector('svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.removeAttribute('width'); svg.removeAttribute('height'); svg.style.width = '100%'; svg.style.height = 'auto';
+  const ctx = renderer.getContext();
+  let ti = 0;
+  measures.forEach((m, mi) => {
+    const row = Math.floor(mi / perRow), col = mi % perRow;
+    const x = col === 0 ? 10 : 10 + firstExtra + col * mw;
+    const stave = new VF.Stave(x, 10 + row * rowH, col === 0 ? mw + firstExtra : mw);
+    if (col === 0) stave.addClef('treble');
+    if (mi === 0) stave.addTimeSignature(ex.timeSig);
+    stave.setContext(ctx).draw();
+    const notes = m.map((ev) => {
+      const n = new VF.StaveNote({ keys: [ev.key], duration: ev.dur + (ev.dotted ? 'd' : '') + (ev.rest ? 'r' : ''), clef: 'treble' });
+      if (ev.dotted) VF.Dot.buildAndAttach([n], { all: true });
+      if (ev.acc) n.addModifier(new VF.Accidental(ev.acc === '#' ? '#' : 'b'));
+      if (!ev.rest) {
+        const c = colorOf(ti++), st = { fillStyle: c, strokeStyle: c };
+        n.setStyle(st); if (n.setStemStyle) n.setStemStyle(st);
+      }
+      return n;
+    });
+    const voice = new VF.Voice({ num_beats: ex.beatsPerBar, beat_value: 4 }).setStrict(false).addTickables(notes);
+    const beams = VF.Beam.generateBeams(notes);
+    new VF.Formatter().joinVoices([voice]).format([voice], stave.getNoteEndX() - stave.getNoteStartX() - 12);
+    voice.draw(ctx, stave);
+    beams.forEach((b) => b.setContext(ctx).draw());
+  });
+}
+
+function renderChips() {
+  const box = $('chips'); box.innerHTML = '';
+  if (!session) return;
+  session.results.forEach((r, i) => {
+    const d = document.createElement('span');
+    const st = r.status === 'pending' && r.wrong.length ? 'missed' : r.status;
+    d.className = 'chip ' + st;
+    const off = r.offsetMs === null ? '' : ` ${r.offsetMs > 0 ? '+' : ''}${Math.round(r.offsetMs)} ms`;
+    d.textContent = `${i + 1}. ${T.noteName(targets[i].midi)}${off}${r.wrong.length ? ' (✗' + r.wrong.length + ')' : ''}`;
+    box.appendChild(d);
+  });
+}
+
+function setStatus(t) { $('status').textContent = t; }
+
+// ---------- Audio (metronomo e suono)
+function ensureAudio() {
+  if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+  if (audio.state === 'suspended') audio.resume();
+  return audio;
+}
+function tone(freq, when, dur, gain, type) {
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(gain, when); g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+  o.connect(g).connect(audio.destination); o.start(when); o.stop(when + dur + 0.02);
+}
+function playNote(midi) {
+  ensureAudio();
+  tone(440 * 2 ** ((midi - 69) / 12), audio.currentTime, 0.6, 0.25, 'triangle');
+}
+
+// ---------- Avvio e fine
+function start() {
+  stop();
+  mode = $('mode').value;
+  const tolMs = Number($('tol').value);
+  $('chips').innerHTML = '';
+  running = true;
+  $('start').disabled = true; $('stop').disabled = false;
+  if (mode === 'wait') {
+    session = new T.WaitSession(targets);
+    setStatus(`Suona ${T.noteName(targets[0].midi)}`);
+  } else {
+    const bpm = Number($('bpm').value), beatMs = 60000 / bpm;
+    const ctx = ensureAudio();
+    const lead = 0.15, countBeats = 4;
+    const outLat = (ctx.outputLatency || ctx.baseLatency || 0) * 1000;
+    const p0 = performance.now(), a0 = ctx.currentTime + lead;
+    const totalBeats = measures.flat().reduce((s, ev) => s + ev.beats, 0);
+    for (let k = 0; k < countBeats + totalBeats; k++) {
+      const accent = k % ex.beatsPerBar === 0;
+      tone(accent ? 1500 : 1000, a0 + (k * beatMs) / 1000, 0.04, 0.3, 'square');
+    }
+    const firstClickMs = p0 + lead * 1000 + outLat + Number($('calib').value);
+    countIn = { firstClickMs, beatMs, countBeats };
+    session = new T.TimedSession(targets, { bpm, startMs: firstClickMs + countBeats * beatMs, tolMs });
+    setStatus('Conta… 1');
+  }
+  renderScore();
+  requestAnimationFrame(loop);
+}
+
+function stop() {
+  running = false; session = null; countIn = null;
+  $('start').disabled = false; $('stop').disabled = true;
+}
+
+function finish() {
+  running = false;
+  $('start').disabled = false; $('stop').disabled = true;
+  const s = T.summary(session);
+  if (mode === 'wait') setStatus(`Fatto! Note sbagliate: ${s.wrong}.`);
+  else {
+    const m = s.meanOffsetMs === null ? '' : ` In media ${Math.abs(Math.round(s.meanOffsetMs))} ms in ${s.meanOffsetMs < 0 ? 'anticipo' : 'ritardo'}.`;
+    setStatus(`A tempo ${s.ok}/${s.total}, presto ${s.early}, tardi ${s.late}, mancate ${s.missed}, note sbagliate ${s.wrong}.${m}`);
+  }
+  renderScore(); renderChips();
+}
+
+function loop() {
+  if (!running || !session) return;
+  const now = performance.now();
+  let dirty = session.tick(now);
+  if (mode === 'timed' && countIn && now < session.startMs) {
+    const n = Math.min(countIn.countBeats, Math.max(1, Math.floor((now - countIn.firstClickMs) / countIn.beatMs) + 1));
+    setStatus(`Conta… ${n}`);
+  } else if (mode === 'timed' && countIn) { countIn = null; setStatus('Via!'); }
+  if (session.finished) { finish(); return; }
+  if (dirty) renderScore();
+  requestAnimationFrame(loop);
+}
+
+// ---------- Note in ingresso (MIDI o tastiera del PC)
+function noteOn(midi, t) {
+  if ($('sound').checked) playNote(midi);
+  $('midi').dataset.last = T.noteName(midi);
+  if (!running || !session) return;
+  const r = session.press(midi, t);
+  if (r.type === 'wrong') setStatus(`Hai suonato ${T.noteName(midi)}, serve ${T.noteName(r.expected)}`);
+  else if (mode === 'wait' && r.type === 'ok' && !session.finished) setStatus(`Bene! Ora ${T.noteName(targets[session.index].midi)}`);
+  else if (mode === 'timed' && (r.type === 'early' || r.type === 'late')) setStatus(`${T.noteName(midi)}: ${r.type === 'early' ? 'presto' : 'tardi'} di ${Math.abs(Math.round(r.offsetMs))} ms`);
+  else if (mode === 'timed' && r.type === 'ok') setStatus(`${T.noteName(midi)}: a tempo`);
+  if (session.finished) finish(); else renderScore();
+}
+
+async function initMidi() {
+  if (!navigator.requestMIDIAccess) { $('midi').textContent = 'MIDI: questo browser non supporta Web MIDI (usa Chromium o Chrome). Resta la tastiera del PC.'; return; }
+  try { midiAccess = await navigator.requestMIDIAccess(); }
+  catch (e) { $('midi').textContent = 'MIDI: permesso negato (' + e.message + ').'; return; }
+  const refresh = () => {
+    const names = [];
+    for (const input of midiAccess.inputs.values()) {
+      names.push(input.name);
+      input.onmidimessage = (e) => {
+        const [st, d1, d2] = e.data;
+        if ((st & 0xf0) === 0x90 && d2 > 0) noteOn(d1, e.timeStamp);
+      };
+    }
+    $('midi').textContent = names.length ? 'MIDI: ' + names.join(', ') : 'MIDI: nessuna pianola trovata, collegala e ricarica.';
+  };
+  midiAccess.onstatechange = refresh;
+  refresh();
+}
+
+const KEYS = { a: 60, w: 61, s: 62, e: 63, d: 64, f: 65, t: 66, g: 67, y: 68, h: 69, u: 70, j: 71, k: 72 };
+addEventListener('keydown', (e) => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  const m = KEYS[e.key.toLowerCase()];
+  if (m !== undefined) noteOn(m, e.timeStamp);
+});
+
+// ---------- Interfaccia
+EXERCISES.forEach((x) => $('exercise').add(new Option(x.name)));
+$('exercise').onchange = loadExercise;
+$('mode').onchange = () => { stop(); renderScore(); };
+$('tol').oninput = () => { $('tolv').textContent = $('tol').value; };
+$('start').onclick = start;
+$('stop').onclick = () => { stop(); renderScore(); setStatus('Fermato.'); };
+loadExercise();
+initMidi();
+</script>
+</body>
+</html>
