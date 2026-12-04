@@ -5,246 +5,1212 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pianotrainer</title>
 <style>
-  :root { --ok:#00a040; --early:#ff8f00; --late:#8e24aa; --bad:#d50000; --cur:#1e5eff; }
-  body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; background: #fafafa; color: #222; max-width: 980px; margin-inline: auto; }
-  h1 { margin: 0 0 8px; font-size: 1.4rem; }
-  .row { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin: 8px 0; }
-  label { display: inline-flex; gap: 6px; align-items: center; }
-  select, input[type=number], button { font-size: 1rem; padding: 6px 10px; }
-  button { cursor: pointer; border: 0; border-radius: 6px; background: var(--cur); color: #fff; }
-  button.stop { background: #555; }
-  #score { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 8px; margin-top: 8px; }
-  #status { font-size: 1.3rem; min-height: 1.8em; margin: 10px 0 4px; font-weight: 600; }
-  #midi { color: #555; font-size: .9rem; }
-  #chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .chip { padding: 4px 8px; border-radius: 6px; color: #fff; font-size: .9rem; }
+  :root {
+    --ok:#00a040; --early:#ff8f00; --late:#8e24aa; --bad:#d50000; --cur:#1e5eff;
+    --bg:#f3f4f6; --surface:#fff; --text:#15171c; --muted:#6b7280; --line:#e3e5ea; --ink:#15171c;
+    --radius:16px; --shadow:0 1px 2px rgba(16,24,40,.05), 0 4px 16px rgba(16,24,40,.06);
+  }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0 auto; padding: 24px 20px 40px; background: var(--bg); color: var(--text); max-width: 1000px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+
+  .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 18px; }
+  h1 { margin: 0; font-size: 1.6rem; font-weight: 700; letter-spacing: -.02em; }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  #midi, #sync { font-size: .85rem; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; }
+  #sync.local { border-style: dashed; }
+
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; margin-bottom: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px 20px; }
+  .field { display: flex; flex-direction: column; gap: 6px; font-size: .8rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .field > .hint { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: .78rem; }
+  .field .inline { display: flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; font-weight: 500; font-size: .95rem; color: var(--text); }
+
+  select, input[type=number] { font: inherit; font-size: 1rem; font-weight: 500; color: var(--text); background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; min-height: 44px; text-transform: none; letter-spacing: 0; width: 100%; }
+  select { appearance: none; padding-right: 36px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%236b7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 14px center; }
+  input[type=range] { width: 100%; min-height: 44px; accent-color: var(--ink); }
+  input[type=number]:focus-visible, select:focus-visible, button:focus-visible, input[type=checkbox]:focus-visible, input[type=range]:focus-visible, summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+  .switch { display: flex; flex-direction: row; align-items: flex-start; gap: 12px; cursor: pointer; font-size: .95rem; font-weight: 500; color: var(--text); text-transform: none; letter-spacing: 0; }
+  .switch input { appearance: none; flex: none; width: 44px; height: 26px; margin: 0; border-radius: 999px; background: #c9ccd3; position: relative; cursor: pointer; transition: background .15s; }
+  .switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
+  .switch input:checked { background: var(--ink); }
+  .switch input:checked::after { transform: translateX(18px); }
+
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  button { font: inherit; font-weight: 600; cursor: pointer; border: 1px solid transparent; border-radius: 10px; min-height: 44px; padding: 0 26px; background: var(--ink); color: #fff; transition: opacity .15s, background .15s; }
+  button:hover:not(:disabled) { opacity: .88; }
+  button:disabled { opacity: .35; cursor: default; }
+  button.stop { background: #fff; color: var(--text); border-color: var(--line); }
+
+  .statusrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
+  #status { font-size: 1.25rem; font-weight: 600; letter-spacing: -.01em; min-height: 1.5em; }
+  #beats { display: flex; gap: 10px; }
+  #beats[hidden] { display: none; }
+  .beat { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 1.05rem; color: var(--muted); background: #fff; border: 2px solid var(--line); transition: transform .06s; }
+  .beat.on { background: var(--ink); border-color: var(--ink); color: #fff; transform: scale(1.12); }
+  #countdown { flex: none; min-width: 64px; height: 64px; padding: 0 14px; border-radius: 16px; display: grid; place-items: center; background: var(--ink); color: #fff; font-size: 2.2rem; font-weight: 800; line-height: 1; }
+  #countdown[hidden] { display: none; }
+  #countdown.via { font-size: 1.5rem; }
+  .statusrow #status { flex: 1 1 200px; }
+  #result, #lastresult { display: flex; align-items: center; gap: 6px 18px; flex-wrap: wrap; margin-top: 14px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+  #result[hidden], #lastresult[hidden] { display: none; }
+  #result .stars, #lastresult .stars { display: flex; gap: 4px; }
+  #result .star, #lastresult .star { width: 34px; height: 34px; fill: #e5e7eb; }
+  #result .star.on, #lastresult .star.on { fill: #f5b301; }
+  #result .pct, #lastresult .pct { font-size: 1.6rem; font-weight: 800; letter-spacing: -.02em; }
+  #result .what, #lastresult .what { font-size: .9rem; color: var(--muted); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .stat { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: #fff; }
+  .stat .k { font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .stat .v { font-size: 1.5rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.3; }
+  .stat .s { font-size: .85rem; color: var(--muted); }
+  .stat .bar { height: 8px; border-radius: 999px; background: #e5e7eb; margin: 6px 0 4px; overflow: hidden; }
+  .stat .bar i { display: block; height: 100%; background: var(--ink); border-radius: 999px; }
+  #chart svg { display: block; width: 100%; height: auto; }
+  #chart .empty { padding: 18px 4px; color: var(--muted); font-size: .95rem; }
+  #chart text { font-size: 11px; fill: var(--muted); font-family: inherit; }
+  .chartleg { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: .85rem; color: var(--muted); margin-top: 6px; }
+  #result .rec, #lastresult .rec { flex-basis: 100%; font-size: .95rem; font-weight: 600; }
+  .quick { margin-top: 14px; gap: 10px 18px; }
+  .mini { display: flex; align-items: center; gap: 8px; font-size: .9rem; font-weight: 600; color: var(--muted); }
+  .mini input[type=number] { width: 76px; }
+  .hintline { display: block; margin-top: 10px; }
+  #score svg { cursor: pointer; }
+  .theory { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 20px; align-items: start; }
+  .topics { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 14px; }
+  .topics .grp { display: flex; flex-direction: column; gap: 4px; }
+  .topics .gl { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 0 12px; }
+  .topics button { text-align: left; min-height: 44px; padding: 0 12px; background: transparent; color: var(--text); border-color: transparent; font-weight: 500; }
+  .topics button[aria-current=true] { background: var(--ink); color: #fff; }
+  .durtable { margin: 12px 0; display: grid; gap: 2px; }
+  .durrow { display: grid; grid-template-columns: 96px minmax(110px, 1fr) 104px minmax(0, 1.3fr) 96px; align-items: center; gap: 4px 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .durrow.head { font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .durrow .nm b { display: block; font-size: 1.05rem; }
+  .durrow .nm span { font-size: .85rem; color: var(--muted); }
+  .durrow .bt { font-weight: 700; }
+  .durrow .dbarbox { background: #eceef2; border-radius: 6px; height: 14px; overflow: hidden; }
+  .durrow .dbar { height: 100%; background: var(--ink); border-radius: 6px; }
+  .durrow .fig { max-width: 96px; }
+  .durrow .fig svg { display: block; height: auto; }
+  .theorylist { margin: 6px 0; padding-left: 1.2em; line-height: 1.55; }
+  .theorylist li { margin-bottom: 8px; }
+  @media (max-width: 900px) {
+    .theory { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .topics { position: static; flex-direction: row; gap: 4px 14px; overflow-x: auto; padding-bottom: 4px; }
+    .topics .grp { flex: none; flex-direction: row; align-items: center; gap: 4px; }
+    .topics .gl { padding: 0 4px 0 0; }
+    .topics button { flex: none; white-space: nowrap; border-color: var(--line); background: #fff; }
+    .topics button[aria-current=true] { border-color: var(--ink); }
+    .durrow { grid-template-columns: 64px minmax(0, 1fr) 64px 64px; }
+    .durrow .nm b { font-size: .95rem; }
+    .durrow .barcol { display: none; }
+  }
+
+  .scorehead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 12px; }
+  .scorehead h2 { margin: 0; font-size: .8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px; }
+  .legend span { padding: 3px 10px; border-radius: 999px; color: #fff; font-size: .78rem; font-weight: 600; }
+  .legend.notes { gap: 4px 14px; }
+  .legend.notes span { display: inline-flex; align-items: center; gap: 4px; padding: 0; border-radius: 0; background: none; color: var(--text); font-weight: 600; }
+  .legend.notes svg { width: 12px; height: 22px; flex: none; }
+  #score { background: #fff; padding: 4px 0 0; }
+  #score svg { display: block; }
+
+  #chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  #chips:empty { display: none; }
+  #chipsbox { margin: 14px 0 0; padding-top: 2px; border-top: 1px solid var(--line); }
+  #chipsbox:has(#chips:empty) { display: none; }
+  #chips { padding: 4px 0 2px; }
+  .chip { padding: 4px 10px; border-radius: 999px; color: #fff; font-size: .85rem; font-weight: 500; }
   .chip.ok { background: var(--ok); } .chip.early { background: var(--early); }
-  .chip.late { background: var(--late); } .chip.missed, .chip.pending { background: var(--bad); }
-  .legend span { padding: 2px 8px; border-radius: 6px; color: #fff; margin-right: 6px; font-size: .85rem; }
-  small { color: #666; }
+  .chip.late { background: var(--late); } .chip.missed, .chip.short, .chip.pending { background: var(--bad); }
+
+  .lastmeta { color: var(--muted); font-size: .9rem; margin: 6px 0; }
+  .tablewrap { overflow-x: auto; margin: 10px 0 0; }
+  table.lr { border-collapse: collapse; width: 100%; font-size: .9rem; font-variant-numeric: tabular-nums; }
+  table.lr th, table.lr td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  table.lr th { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+  table.lr td.num { text-align: right; }
+  table.lr td.st-ok { color: var(--ok); font-weight: 600; } table.lr td.st-early { color: var(--early); font-weight: 600; }
+  table.lr td.st-late { color: var(--late); font-weight: 600; } table.lr td.st-bad { color: var(--bad); font-weight: 600; }
+  .runsbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 4px 0 6px; }
+  .runsbar select { font-size: 16px; min-height: 44px; }
+  table.lr tr.pick { cursor: pointer; }
+  table.lr tr.pick:hover td { background: #f6f7f9; }
+  table.lr tr.pick.sel td { background: #eef3ff; font-weight: 600; }
+  table.lr tr.pick:focus-visible { outline: 2px solid var(--cur); outline-offset: -2px; }
+  .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 16px; margin: 10px 0 4px; font-size: .9rem; color: var(--muted); }
+  .pager[hidden] { display: none; }
+  .pgbtn { min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+  .pgbtn:disabled { opacity: .45; cursor: default; }
+  table.lr td.act { position: sticky; right: 0; background: var(--surface); text-align: right; padding: 0 6px; box-shadow: -8px 0 8px -8px rgba(0,0,0,.18); }
+  table.lr tr.pick:hover td.act { background: #f6f7f9; } table.lr tr.pick.sel td.act { background: #eef3ff; }
+  .rowbtn { min-height: 44px; min-width: 44px; padding: 0 12px; margin-left: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-weight: 400; cursor: pointer; }
+  .rowbtn.sure { border-color: var(--ink); background: var(--ink); color: #fff; font-weight: 600; }
+  .rowbtn:disabled { opacity: .45; cursor: default; }
+  .rowbtn:focus-visible { outline: 2px solid var(--cur); outline-offset: 1px; }
+  #lastdetail { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+  #lastdetail[hidden] { display: none; }
+  #weak { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .weaktitle { font-weight: 700; margin: 0 0 6px; }
+  .weakline { margin: 4px 0; }
+  details.inner { margin-top: 12px; }
+  details.inner > summary { cursor: pointer; color: var(--muted); font-size: .9rem; min-height: 44px; display: flex; align-items: center; }
+
+  .tabs { display: flex; gap: 6px; margin-bottom: 16px; }
+  .tabs button { background: #fff; color: var(--text); border-color: var(--line); }
+  .tabs button[aria-selected=true] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  table.names { border-collapse: collapse; width: 100%; text-align: center; margin-bottom: 10px; }
+  table.names th, table.names td { padding: 8px 4px; border-bottom: 1px solid var(--line); }
+  table.names th { text-align: left; font-size: .8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding-left: 0; }
+  table.names tr.letters td { font-weight: 700; font-size: 1.1rem; }
+  #kbpress { margin: 6px 0 0; font-weight: 600; min-height: 1.5em; }
+  .kbbox { overflow-x: auto; margin-top: 12px; padding-bottom: 6px; }
+  .kbbox svg { display: block; width: 100%; height: auto; }
+  #theorystaff { display: flex; align-items: flex-start; overflow: visible; }
+  #theorystaff .stl, #theorystaff .str { flex: none; }
+  #theorystaff .stm { flex: 1 1 auto; min-width: 0; overflow-x: auto; }
+  .kbbox .kw rect { fill: #fff; stroke: #15171c; stroke-width: 1; }
+  .kbbox .kb rect { fill: #15171c; }
+  .kbbox .kw.g-next rect { fill: #dbe6ff; stroke: var(--cur); stroke-width: 2.5; }
+  .kbbox .kb.g-next rect { stroke: var(--cur); stroke-width: 2.5; }
+  .kbbox .g-now rect { fill: var(--cur); }
+  .kbbox .kw.g-now text { fill: #fff; }
+  .kbbox .kw.chord rect { fill: #475569; }
+  .kbbox .kb.chord rect { fill: #94a3b8; }
+  .kbbox .kw.chord text { fill: #fff; }
+  .kbbox .kw.pressed rect { fill: #14b8a6; }
+  .kbbox .kb.pressed rect { fill: #0f766e; }
+  .kbbox .kw.pressed text { fill: #fff; }
+  .kbbox .sn.pressed * { fill: #14b8a6; stroke: #14b8a6; }
+  .kbbox text.sn.pressed { fill: #0f766e; stroke: none; font-weight: 700; }
+  .chordlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; margin: 12px 0 8px; }
+  .chordlist button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 12px; background: #fff; color: var(--text); border-color: var(--line); font-weight: 500; }
+  .chordlist button[aria-pressed=true] { border-color: #475569; box-shadow: inset 0 0 0 2px #475569; }
+  .chordlist .sym { font-size: 1.15rem; font-weight: 700; }
+  .chordlist .nm { font-size: .9rem; }
+  .chordlist .nt { font-size: .85rem; color: var(--muted); }
+  .chordstaff { margin: 4px 0 8px; }
+  #chordinfo { min-height: 1.5em; font-weight: 600; margin: 4px 0; }
+  .legend span.next { background: #dbe6ff; color: var(--cur); box-shadow: inset 0 0 0 2px var(--cur); }
+  #guidewarn { font-size: .9rem; margin-top: 6px; }
+  #guidewarn:empty { display: none; }
+  #kbinfo { margin: 10px 0 4px; font-size: .95rem; }
+  .kbfield { max-width: 220px; margin-top: 10px; }
+
+  details.sec > summary, details.logbox > summary { list-style: none; cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-height: 44px; }
+  details.sec > summary::-webkit-details-marker, details.logbox > summary::-webkit-details-marker { display: none; }
+  details.sec > summary::before, details.logbox > summary::before { content: ""; flex: none; width: 8px; height: 8px; margin: 0 4px 0 2px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform .15s; }
+  details.sec[open] > summary::before, details.logbox[open] > summary::before { transform: rotate(45deg); }
+  details.sec[open] > summary { margin-bottom: 12px; }
+  details.sec > summary h2 { margin: 0; font-size: .8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  details.sec > summary .legend { margin-left: auto; }
+  details.sec > summary:hover h2 { color: var(--text); }
+  details.logbox { margin-bottom: 12px; }
+  details.logbox summary { color: var(--muted); font-size: .85rem; font-weight: 600; padding: 8px 2px; }
+  #log { font: .8rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: #3d424d; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; max-height: 9rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+  small { color: var(--muted); }
+  .foot { color: var(--muted); font-size: .85rem; margin: 4px 2px 0; }
+
+  @media (max-width: 768px) {
+    body { padding: 14px 12px 28px; }
+    .card { padding: 14px; border-radius: 14px; }
+    h1 { font-size: 1.35rem; }
+    select, input[type=number] { font-size: 16px; }
+    .actions button { flex: 1; }
+    .tabs button { flex: 1; padding: 0 12px; }
+    #status { font-size: 1.1rem; }
+    .beat { width: 40px; height: 40px; }
+  }
 </style>
 </head>
 <body>
-<h1>Pianotrainer</h1>
-<div id="midi">MIDI: in attesa…</div>
+<!-- TODO: nuova interfaccia verificata solo a riposo in Chromium headless (desktop e 390px): da provare durante un esercizio (colori delle note, chip, log) e su telefono/tablet veri -->
+<header class="top">
+  <h1>Pianotrainer</h1>
+  <div class="pills">
+    <div id="midi">MIDI: in attesa…</div>
+    <div id="sync" role="status">Progressi: controllo…</div>
+  </div>
+</header>
 
-<div class="row">
-  <label>Esercizio <select id="exercise"></select></label>
-  <label>Modalità
-    <select id="mode">
-      <option value="wait">Aspetta la nota giusta</option>
-      <option value="timed">A tempo (metronomo)</option>
-    </select>
-  </label>
-  <label>BPM <input id="bpm" type="number" min="40" max="160" value="60" style="width:5em"></label>
-  <label>Tolleranza <input id="tol" type="range" min="30" max="250" value="100"> <span id="tolv">100</span> ms</label>
-</div>
-<div class="row">
-  <label><input id="sound" type="checkbox" autocomplete="off"> Suono nel browser <small>(spunta solo se la pianola non suona già via fluidsynth; col metronomo a tempo il click si sente comunque)</small></label>
-  <label>Calibrazione <input id="calib" type="number" value="0" step="5" style="width:5em"> ms <small>(se risulti sempre in ritardo o in anticipo con note giuste)</small></label>
-</div>
-<div class="row">
-  <button id="start">Inizia</button>
-  <button id="stop" class="stop" disabled>Ferma</button>
-  <span class="legend"><span style="background:var(--ok)">a tempo</span><span style="background:var(--early)">presto</span><span style="background:var(--late)">tardi</span><span style="background:var(--bad)">sbagliata / mancata</span></span>
+<div class="tabs" role="tablist">
+  <button id="tabbtn-pratica" role="tab" aria-selected="true" aria-controls="tab-pratica">Pratica</button>
+  <button id="tabbtn-teoria" role="tab" aria-selected="false" aria-controls="tab-teoria">Teoria</button>
 </div>
 
-<div id="status">Collega la pianola e premi Inizia.</div>
-<div id="score"></div>
-<div id="chips"></div>
-<div id="log" style="font:.8rem/1.4 monospace;color:#444;background:#f4f4f4;padding:.4rem .6rem;max-height:9rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere"></div>
-<p><small>Senza pianola puoi provare con la tastiera del PC: a w s e d f t g y h u j k = Do4 … Do5.</small></p>
+<div id="tab-pratica" role="tabpanel">
+<details class="card sec" open>
+<summary><h2>Impostazioni</h2></summary>
+  <div class="grid">
+    <label class="field">Spartito <select id="exercise"></select></label>
+    <label class="field">Modalità
+      <select id="mode">
+        <option value="wait">Aspetta la nota giusta</option>
+        <option value="timed">A tempo (metronomo)</option>
+      </select>
+    </label>
+    <label class="field">BPM <input id="bpm" type="number" min="40" max="160" value="60"></label>
+    <label class="field">Tolleranza
+      <span class="inline"><input id="tol" type="range" min="30" max="250" value="100"> <span id="tolv">100</span>&nbsp;ms</span>
+    </label>
+    <label class="field">Calibrazione (ms) <input id="calib" type="number" value="0" step="5">
+      <span class="hint">Se risulti sempre in ritardo o in anticipo con note giuste.</span>
+    </label>
+    <label class="field switch"><input id="metro" type="checkbox" checked autocomplete="off">
+      <span>Metronomo<br><small>Il click della modalità a tempo: lo puoi spegnere e riaccendere anche mentre suoni.</small></span>
+    </label>
+    <label class="field switch"><input id="sound" type="checkbox" autocomplete="off">
+      <span>Suono nel browser<br><small>Spunta solo se la pianola non suona già via fluidsynth.</small></span>
+    </label>
+    <label class="field switch"><input id="guide" type="checkbox" checked autocomplete="off">
+      <span>Guida sulla tastiera<br><small>Sotto lo spartito mostra il tasto da premere e il successivo.</small></span>
+    </label>
+  </div>
+</details>
+
+<section class="card">
+  <div class="statusrow">
+    <div id="countdown" hidden></div>
+    <div id="status">Collega la pianola e suona la prima nota per partire.</div>
+    <div id="beats" hidden></div>
+  </div>
+  <div id="result" hidden role="status" aria-live="polite"></div>
+  <div class="actions quick">
+    <button id="go">Inizia</button>
+    <button id="stop" class="stop" disabled>Ferma</button>
+    <label class="mini">Dalla battuta <input id="from" type="number" min="1" value="1" inputmode="numeric"></label>
+    <label class="mini">Conta <input id="countn" type="number" min="1" max="8" value="4" inputmode="numeric"> battiti</label>
+  </div>
+  <small class="hintline">Tocca una battuta nello spartito per ripartire da lì. Tasti: R = ricomincia, Esc = ferma. Dalla pianola, anche a metà brano: primo e ultimo tasto premuti insieme = ricomincia. A tempo la conta scende 4, 3, 2, 1: al «Via!» suoni la prima nota.</small>
+</section>
+
+<details class="card sec" open>
+<summary><h2>Spartito</h2><div class="legend notes"><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--ok)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>a tempo</span><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--early)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>presto</span><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--late)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>tardi</span><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--bad)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>sbagliata / mancata</span></div></summary>
+  <div id="score"></div>
+  <details class="logbox" id="chipsbox" open>
+    <summary>Dettaglio note</summary>
+    <div id="chips"></div>
+  </details>
+</details>
+
+<details class="card sec" id="progcard" open>
+<summary><h2>Progressi</h2></summary>
+  <div id="stats" class="stats"></div>
+  <div id="chart"></div>
+  <div class="chartleg" id="chartleg" hidden><span>● a tempo</span><span>▢ aspetta</span><span>righe grigie: soglie delle stelle a tempo (60, 85, 95)</span></div>
+  <div id="weak"></div>
+</details>
+
+<details class="card sec" id="runscard" open hidden>
+<summary><h2>Prove</h2></summary>
+  <div class="runsbar">
+    <label>Mostra <select id="runsfilter"><option value="all">tutti gli spartiti</option><option value="this">solo lo spartito scelto</option></select></label>
+    <span id="runscount" class="lastmeta"></span>
+    <span id="runsmsg" class="lastmeta" role="status"></span>
+  </div>
+  <div class="tablewrap" id="runslist"></div>
+  <div class="pager" id="runspager"></div>
+  <div id="lastdetail">
+    <div id="lastinfo"></div>
+    <div id="lastresult" hidden></div>
+    <div id="lastsum" class="lastmeta"></div>
+    <div class="tablewrap" id="lastnotes"></div>
+    <details class="inner" id="lastevents"><summary>Tasti premuti</summary><div class="tablewrap" id="lasteventsbody"></div></details>
+  </div>
+</details>
+</details>
+
+<details class="card sec" id="guidecard" open>
+<summary><h2>Tasti da premere</h2><div class="legend"><span style="background:var(--cur)">ora</span><span class="next">dopo</span></div></summary>
+  <div id="guidekb" class="kbbox"></div>
+  <div id="guidewarn"></div>
+  <small>Tastiera da <b id="guiden"></b> tasti (<a href="#" id="gototeoria">cambia in Teoria</a>). In «Aspetta» il tasto pieno è la nota da suonare; a tempo diventa pieno quando la nota va suonata (da «Tolleranza» prima) e durante la conta iniziale vedi già il primo.</small>
+</details>
+
+<details class="logbox">
+  <summary>Registro eventi</summary>
+  <div id="log"></div>
+</details>
+</div>
+
+<div id="tab-teoria" role="tabpanel" hidden>
+<!-- Per aggiungere un argomento: una <section class="topic" data-topic="id" hidden> qui sotto e una voce in TEORIA (index.html, JS) con gruppo e titolo (kb: true per mostrare sotto la tastiera e il pentagramma di tutte le note, kb: 'keys' solo la tastiera); il menu si costruisce da solo. -->
+<div class="theory">
+<nav id="topics" class="topics" aria-label="Argomenti di teoria"></nav>
+<div class="topicbody">
+<section class="topic" data-topic="note" hidden>
+<details class="card sec" open>
+<summary><h2>Nomi delle note</h2></summary>
+  <table class="names" id="names"></table>
+  <small>Sono gli stessi suoni con due nomi: le lettere C D E F G A B (notazione anglosassone) e le sillabe Do Re Mi Fa Sol La Si (italiano). Il numero dopo il nome è l'ottava: ogni C/Do inizia una nuova ottava e C4 è il Do centrale. Il # (diesis) alza la nota di un semitono ed è il tasto nero a destra.</small>
+</details>
+</section>
+
+<section class="topic" data-topic="durate" hidden>
+<details class="card sec" open>
+<summary><h2>Durate delle note</h2></summary>
+  <small>Ogni nota dura un certo numero di <b>battiti</b> (i colpi del metronomo): a 60 BPM un battito dura un secondo. Le figure sono una la metà della precedente. La <b>minima</b> è la nota «da due tempi»: bianca, con l'asta. La <b>pausa</b> è il silenzio della stessa durata: non si suona nulla, ma il tempo scorre.</small>
+  <div id="durations" class="durtable"></div>
+  <small>I battiti sono misurati in semiminime (in un 4/4 la battuta ne contiene 4, in un 2/4 ne contiene 2). Pianotrainer legge la durata dal file dello spartito e ne ricava quando va suonata ogni nota.</small>
+</details>
+<details class="card sec" open>
+<summary><h2>Punto, legatura e trave</h2></summary>
+  <ul class="theorylist">
+    <li><b>Punto</b>: un puntino a destra della nota allunga la durata della <b>metà</b>. Minima puntata = 2 + 1 = 3 battiti; semiminima puntata = 1 + ½ = 1½ battiti.</li>
+    <li><b>Legatura di valore</b>: una linea curva tra due note uguali le unisce in una sola più lunga. Si suona la prima e si tiene premuto il tasto per tutta la durata; la seconda <b>non</b> si ribatte (Pianotrainer non la chiede).</li>
+    <li><b>Trave</b>: la linea spessa che unisce le aste di due o più crome (o semicrome) vicine, al posto delle codine. Le note sono le stesse: sono solo scritte in gruppo per leggere meglio il ritmo. Nello spartito la trave prende il colore delle note che unisce.</li>
+  </ul>
+</details>
+</section>
+
+<section class="topic" data-topic="accordi" hidden>
+<details class="card sec" open>
+<summary><h2>Accordi</h2></summary>
+  <small>Un accordo sono tre o più note suonate <b>insieme</b>. La sigla sopra lo spartito dice quale: la lettera è la nota più grave (la tonica), il resto è il tipo. Da sola, «C» è Do maggiore (Do Mi Sol); «Cm» è minore, «Cdim» diminuito, «Caug» aumentato, «sus» sospeso, «7» aggiunge una settima. Il tipo è dato dalla distanza in semitoni tra le note (la somma è il numero di tasti, bianchi e neri, che separa la tonica dall'ultima nota). Scegli una tonica e un tipo: le note compaiono sullo spartito dell'accordo e si illuminano sulla tastiera. «Basso» è come l'accordo della mano sinistra in «Mouse in the House» (C3 E3 G3), «Violino» è intorno al Do centrale.</small>
+  <label class="field kbfield">Tonica <select id="chordroot"></select></label>
+  <label class="field kbfield" style="max-width:300px">Chiave <select id="chordclef"><option value="bass">Basso · mano sinistra (C3)</option><option value="treble">Violino · mano destra (C4)</option></select></label>
+  <div class="chordlist" id="chords"></div>
+  <div id="chordinfo"></div>
+  <small>Nello spartito la sigla compare solo se le note sono nello stato fondamentale (la tonica è la più grave) e non sono raddoppiate: per un rivolto o un accordo di altro tipo non viene scritto nessun nome. D# e Mi♭ sono lo stesso tasto: qui si usano sempre i diesis. Se la tonica scelta è alta, con pochi tasti qualche nota può non esserci: te lo dice qui sopra.</small>
+</details>
+<details class="card sec" open>
+<summary><h2>Spartito dell'accordo</h2></summary>
+  <div id="chordstaff" class="chordstaff"></div>
+  <small>Così si scrive l'accordo scelto: le note sono impilate una sopra l'altra perché si suonano insieme, con la sigla sopra. I diesis (#) sono scritti davanti alla nota.</small>
+</details>
+</section>
+
+<section class="topic" data-topic="tastiera" hidden>
+<details class="card sec" id="keyssec">
+<summary><h2>Numero di tasti</h2></summary>
+  <label class="field kbfield">Numero di tasti della pianola <select id="keys"></select></label>
+  <div id="kbinfo"></div>
+</details>
+</section>
+
+<!-- Tastiera e pentagramma condivisi: compaiono sotto gli argomenti di TEORIA con kb: true (note premute e accordi si vedono qui) -->
+<div id="kbblock" hidden>
+<details class="card sec" open>
+<summary><h2>Tastiera</h2></summary>
+  <div id="kbpress">Premi un tasto della pianola (o del PC) per vederlo qui.</div>
+  <div id="keyboard" class="kbbox"></div>
+  <small>Sotto ogni tasto bianco: nome in lettere (grassetto) e in sillabe. Pallino = nota dell'esercizio; <b>[a]</b> = tasto del PC che la suona; passa il mouse su un tasto (anche nero) per il nome della nota. Il tasto premuto si illumina. Il primo tasto cambia da modello a modello e con i tasti di ottava: se il tasto che premi non si illumina dove ti aspetti, guarda il nome della nota qui sopra. Il numero di tasti si sceglie nell'argomento «Tastiera e pentagramma».</small>
+</details>
+
+<details class="card sec" id="kbstaffcard">
+<summary><h2>Spartito della tastiera</h2></summary>
+  <div id="theorystaff" class="kbbox"></div>
+  <small>Tutte le note della tastiera su due pentagrammi (chiave di violino da C4 in su, chiave di basso sotto): la nota premuta si illumina, come il tasto. Sotto ogni nota: nome in lettere (grassetto) e in sillabe.</small>
+</details>
+</div>
+</div>
+</div>
+</div>
+<p class="foot">Senza pianola puoi provare con la tastiera del PC: a w s e d f t g y h u j k = C4 … C5; z x c v b n m = C3 … B3 (per l'accordo della mano sinistra: C3 E3 G3 = z c b).</p>
+
+<p id="savewarn" class="foot" hidden></p>
 
 <script src="vendor/vexflow.js"></script>
+<script src="vendor/opensheetmusicdisplay.min.js"></script>
 <script src="trainer.js"></script>
 <script>
 const T = window.Trainer;
-const COLORS = { ok: '#00a040', early: '#ff8f00', late: '#8e24aa', missed: '#d50000', wrong: '#d50000', current: '#1e5eff', idle: '#222' };
+const COLORS = { ok: '#00a040', early: '#ff8f00', late: '#8e24aa', missed: '#d50000', short: '#d50000', wrong: '#d50000', current: '#1e5eff', idle: '#000' };
 
 // Per aggiungere un esercizio basta una voce: note "g4/q" (q=semiminima, 8=croma, h=minima, w=semibreve, "." puntata, r=pausa), battute separate da |.
-const EXERCISES = [
-  { name: 'Dalla foto: Sol, Mi, Do', timeSig: '2/4', beatsPerBar: 2, bpm: 60,
-    score: 'g4/q e4/8 c4/8 | g4/8 g4/8 e4/8 c4/8 | g4/q c4/q | c4/8 c4/8 c4/q | g4/8 g4/8 e4/8 c4/8 | g4/8 g4/8 e4/8 c4/8 | g4/q c4/q | c4/8 c4/8 c4/q' },
-  { name: 'Scala di Do', timeSig: '2/4', beatsPerBar: 2, bpm: 60,
-    score: 'c4/q d4/q | e4/q f4/q | g4/q a4/q | b4/q c5/q' },
+// Campo facoltativo bass: il rigo del basso (mano sinistra), stesse battute di score; un accordo è "c3+e3+g3/h" e va suonato con le tre note entro 80 ms.
+const SPARTITI = [
+  //TODO: l'accordo del basso è C3 E3 G3 = MIDI 48/52/55 (notazione scientifica, come il resto); se la lezione usa la convenzione Yamaha (C3 = Do centrale) sarebbe C4 E4 G4: da chiarire con la lezione e provare con la Q49
+  { name: 'Mouse in the House (con accordi)', category: 'Principiante', xml: 'spartiti/dalla-foto.musicxml', timeSig: '2/4', beatsPerBar: 2, bpm: 60 },
+  { name: 'Scala di C', category: 'Esercizi', xml: 'spartiti/scala-di-c.musicxml', timeSig: '2/4', beatsPerBar: 2, bpm: 60 },
 ];
 
 const $ = (id) => document.getElementById(id);
-let ex, measures, targets, session = null, mode = 'wait', running = false, countIn = null;
+let tab = 'pratica';
+let chordSel = { pc: 0, id: 'maj', clef: 'bass' };
+const chordBase = () => (chordSel.clef === 'bass' ? 48 : 60), chordInfoSel = (id = chordSel.id) => T.chordInfo(chordSel.pc, id, chordBase());
+//TODO: sezione «Accordi» di Teoria verificata solo in Chromium headless (1100px e 390px): lo spartito dell'accordo e le note oltre l'estensione scelta vanno guardati su telefono e con la Q49
+let ex, measures, bassMeasures, targets = [], totalBeats = 0, osmdEls = [], osmdPainted = [], loadSeq = 0, session = null, mode = 'wait', running = false, countIn = null, startSeq = 0, blockedStart = false, runEvents = [], runLog = [], runT0 = 0, runOutLat = null, collectLog = false;
 let audio = null, midiAccess = null, flash = null;
+let clickBus = null, clickOscs = [];
+let anchors = [], staveYs = [], playEl = null, beatEls = [], lastBeatKey = '';
+// Ripartenza: battuta da cui parte la prova (da 1), battito di inizio di ogni battuta e riquadri delle battute nello SVG (null se non disponibili).
+let fromBar = 1, barStarts = [0], bars = null, countShown = '';
+let beamSegs = [];
 
 // ---------- Esercizio e spartito
-function loadExercise() {
-  ex = EXERCISES[$('exercise').selectedIndex];
-  measures = T.parseExercise(ex.score);
-  targets = T.targetsOf(measures);
+async function loadExercise() {
+  const seq = ++loadSeq;
+  const entry = SPARTITI[Number($('exercise').value)];
+  stop();
+  if (entry.xml) {
+    targets = [];
+    setStatus('Carico lo spartito…');
+    let L;
+    try { L = await loadOsmd(entry, seq); } catch (e) { if (seq === loadSeq) scoreError(entry, e); return; }
+    if (!L) return;
+    ex = entry; measures = null; bassMeasures = null;
+    ({ targets, anchors, staveYs, playEl, totalBeats, bars, barStarts } = L);
+    osmdEls = L.els; osmdPainted = []; beamSegs = L.beamSegs;
+  } else {
+    ex = entry;
+    measures = T.parseExercise(ex.score);
+    bassMeasures = ex.bass ? T.parseExercise(ex.bass) : null;
+    targets = T.buildTargets(measures, bassMeasures);
+    totalBeats = measures.flat().reduce((s, ev) => s + ev.beats, 0);
+    barStarts = measures.map((m) => m[0].beat); bars = null;
+  }
+  fromBar = 1; $('from').value = 1; $('from').max = barStarts.length;
   $('bpm').value = ex.bpm;
-  stop(); renderScore(); $('chips').innerHTML = ''; setStatus('Premi Inizia.');
+  buildBeats();
+  renderKeyboard();
+  stop(); renderScore(); $('chips').innerHTML = ''; setStatus(idleStatus());
+}
+
+// ---------- Spartito da file MusicXML (OSMD)
+//TODO: i passi si leggono dal cursore di OSMD (cursor.Iterator, NotesUnderCursor); una nota legata a due note (catena di legature) e più voci sullo stesso rigo non sono provate; vedi anche targetsFromSteps in trainer.js
+function stepsFromOsmd(osmd) {
+  const cur = osmd.cursor, steps = [], info = [];
+  cur.show(); cur.reset();
+  const it = cur.Iterator;
+  while (!it.EndReached) {
+    const ns = cur.NotesUnderCursor(), gs = cur.GNotesUnderCursor();
+    steps.push({ time: it.CurrentSourceTimestamp.RealValue, notes: ns.map((n) => ({
+      halfTone: n.halfTone, length: n.Length.RealValue, rest: n.isRest(),
+      staff: n.ParentStaffEntry.ParentStaff.idInMusicSheet + 1, tiedFrom: !!(n.NoteTie && n.NoteTie.StartNote !== n),
+    })) });
+    info.push({ measure: it.CurrentMeasureIndex, gnotes: gs });
+    it.moveToNext();
+  }
+  cur.reset(); cur.hide();
+  return { steps, info };
+}
+
+//TODO: gli id dei gruppi SVG delle misure (osmd-m<battuta>-<rigo>) sono un dettaglio interno di OSMD 3.0.0: se mancano, cursore e nomi sotto le note spariscono (lo spartito e la valutazione restano); da ricontrollare a ogni aggiornamento di OSMD
+function osmdBoxes(svg, nMeasures, nStaves) {
+  const boxes = [];
+  for (let mi = 0; mi < nMeasures; mi++) {
+    const bs = [];
+    for (let st = 0; st < nStaves; st++) {
+      const g = svg.querySelector(`#osmd-m${mi}-${st}`);
+      if (!g) return null;
+      const b = g.getBBox();
+      bs.push({ left: b.x, right: b.x + b.width, top: b.y, bottom: b.y + b.height });
+    }
+    boxes.push({ staves: bs, left: Math.min(...bs.map((b) => b.left)), right: Math.max(...bs.map((b) => b.right)), top: Math.min(...bs.map((b) => b.top)), bottom: Math.max(...bs.map((b) => b.bottom)) });
+  }
+  return boxes;
+}
+
+//TODO: timeSig, beatsPerBar e bpm restano quelli della voce di SPARTITI e non sono confrontati con quelli del file MusicXML: se non coincidono i battiti e il metronomo sono sbagliati senza avvisi
+async function loadOsmd(entry, seq) {
+  const res = await fetch(entry.xml);
+  if (!res.ok) throw new Error(`${entry.xml}: risposta ${res.status}`);
+  const xml = await res.text();
+  if (seq !== loadSeq) return null;
+  const box = $('score');
+  box.innerHTML = '';
+  const osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay(box, { autoResize: false, drawTitle: false, drawPartNames: false, autoBeam: true, followCursor: false, drawMeasureNumbers: false });
+  await osmd.load(xml);
+  if (seq !== loadSeq) return null;
+  osmd.EngravingRules.MinimumStaffLineDistance = 7.5;
+  osmd.EngravingRules.NewSystemAtXMLNewSystemAttribute = true;
+  osmd.EngravingRules.StretchLastSystemLine = true;
+  osmd.render();
+  const svg = box.querySelector('svg');
+  if (!svg) throw new Error('OSMD non ha disegnato lo spartito (contenitore nascosto o senza larghezza)');
+  svg.style.width = '100%'; svg.style.height = 'auto'; svg.removeAttribute('width'); svg.removeAttribute('height');
+  const { steps, info } = stepsFromOsmd(osmd);
+  const tg = T.targetsFromSteps(steps);
+  if (!tg.length) throw new Error('lo spartito non contiene note da suonare');
+  const sm = osmd.Sheet.SourceMeasures, nStaves = osmd.Sheet.Instruments.reduce((n, i) => n + i.Staves.length, 0);
+  const els = tg.map((t) => info[t.step].gnotes
+    .filter((g, k) => { const n = steps[t.step].notes[k]; return n.staff === t.staff && !n.rest && !n.tiedFrom; })
+    .map((g) => g.getSVGGElement()).filter(Boolean));
+  const X = (g) => g.PositionAndShape.AbsolutePosition.x * 10;
+  let anchors = [], staveYs = [];
+  const boxes = osmdBoxes(svg, sm.length, nStaves);
+  if (boxes) {
+    const per = sm.map(() => []);
+    steps.forEach((st, i) => { if (info[i].gnotes[0]) per[info[i].measure].push({ beat: st.time * 4, x: X(info[i].gnotes[0]) }); });
+    if (per.every((pts) => pts.length)) {
+      per.forEach((pts, mi) => pts.push({ beat: (sm[mi].AbsoluteTimestamp.RealValue + sm[mi].Duration.RealValue) * 4, x: boxes[mi].right }));
+      const rows = [];
+      boxes.forEach((b, mi) => { if (!rows.length || b.left < boxes[mi - 1].left) rows.push([]); rows[rows.length - 1].push(mi); });
+      rows.forEach((r) => anchors.push(...T.bridgeAnchors(r.map((mi) => per[mi]), r.length)));
+      staveYs = boxes.map((b) => ({ top: b.top + 4, bottom: b.bottom - 4 }));
+    } else anchors = [];
+    tg.forEach((t) => {
+      const g = info[t.step].gnotes.find((gn, k) => steps[t.step].notes[k].staff === t.staff && !steps[t.step].notes[k].rest);
+      const b = boxes[info[t.step].measure].staves[t.staff - 1];
+      if (!g || !b) return;
+      const x = X(g);
+      if (t.chord && t.part === 'bass') { const sym = T.chordSymbol(t.midis); if (sym) noteLabel(svg, x, b.top - 6, sym, true, '17'); }
+      noteLabel(svg, x, b.bottom + 14, t.midis.map(T.noteName).join('+'), true);
+      noteLabel(svg, x, b.bottom + 27, t.midis.map(T.noteNameIt).join('+'), false);
+    });
+  }
+  const beamSegs = beamParts(svg, els);
+  const pl = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+  pl.setAttribute('stroke', '#15171c'); pl.setAttribute('stroke-width', '3'); pl.setAttribute('stroke-linecap', 'round'); pl.setAttribute('opacity', '.6');
+  pl.setAttribute('display', 'none');
+  svg.appendChild(pl);
+  const last = sm[sm.length - 1];
+  const r6 = (x) => Math.round(x * 1e6) / 1e6;
+  return { targets: tg, els, beamSegs, anchors, staveYs, playEl: pl, bars: boxes ? boxes.map((b) => ({ left: b.left, right: b.right, top: b.top, bottom: b.bottom })) : null, barStarts: sm.map((m) => r6(m.AbsoluteTimestamp.RealValue * 4)), totalBeats: (last.AbsoluteTimestamp.RealValue + last.Duration.RealValue) * 4 };
+}
+
+// Nelle note legate l'asta e la trave non stanno nel gruppo della nota: sono elementi a parte (path.vf-stem fuori da .vf-stavenote e path.vf-beam).
+// L'asta si assegna alla nota la cui testa le sta sotto; la trave si copia sopra l'originale, una copia per nota, ritagliata sulla metà di trave
+// intorno alla sua asta (da metà strada dall'asta precedente a metà strada dalla successiva). Ritorna [{ el, i }]: elementi da colorare come la nota i.
+//TODO: aste e travi verificate solo con coppie e quartine di crome nei due spartiti in spartiti/ (stessa battuta, un rigo): non provate travi che attraversano le battute, travi doppie (semicrome) o con accordi
+function beamParts(svg, els) {
+  const NS = 'http://www.w3.org/2000/svg', parts = [], stems = [];
+  const heads = els.map((gs) => gs.flatMap((g) => [...g.querySelectorAll('path.vf-notehead')].map((h) => h.getBBox())));
+  svg.querySelectorAll('path.vf-stem').forEach((el) => {
+    if (el.closest('.vf-stavenote')) return;
+    const sb = el.getBBox(), x = sb.x + sb.width / 2;
+    const i = heads.findIndex((hs) => hs.some((h) => x >= h.x - 2 && x <= h.x + h.width + 2 && sb.y <= h.y + h.height + 3 && sb.y + sb.height >= h.y - 3));
+    if (i >= 0) { parts.push({ el, i }); stems.push({ i, x, y1: sb.y, y2: sb.y + sb.height }); }
+  });
+  let defs = null, n = 0;
+  svg.querySelectorAll('path.vf-beam').forEach((beam) => {
+    const bb = beam.getBBox(), owners = [];
+    stems.forEach((st) => {
+      if (st.x >= bb.x - 1 && st.x <= bb.x + bb.width + 1 && st.y1 <= bb.y + bb.height + 2 && st.y2 >= bb.y - 2 && !owners.some((o) => o.i === st.i)) owners.push(st);
+    });
+    owners.sort((a, b) => a.x - b.x);
+    owners.forEach((o, k) => {
+      const from = k === 0 ? bb.x - 2 : (owners[k - 1].x + o.x) / 2, to = k === owners.length - 1 ? bb.x + bb.width + 2 : (o.x + owners[k + 1].x) / 2;
+      if (!defs) { defs = document.createElementNS(NS, 'defs'); svg.insertBefore(defs, svg.firstChild); }
+      const id = 'beamclip' + (n++), cp = document.createElementNS(NS, 'clipPath'), r = document.createElementNS(NS, 'rect');
+      cp.setAttribute('id', id);
+      r.setAttribute('x', from); r.setAttribute('y', bb.y - 2); r.setAttribute('width', to - from); r.setAttribute('height', bb.height + 4);
+      cp.appendChild(r); defs.appendChild(cp);
+      const copy = beam.cloneNode(false);
+      copy.removeAttribute('id'); copy.setAttribute('class', 'beamseg'); copy.setAttribute('clip-path', `url(#${id})`);
+      beam.after(copy);
+      parts.push({ el: copy, i: o.i });
+    });
+  });
+  return parts;
+}
+
+function scoreError(entry, e) {
+  const msg = `Impossibile caricare lo spartito «${entry.name}»: ${e.message}. Se hai aperto il file direttamente, avvia il server locale (python3 -m http.server 8000) e apri http://localhost:8000.`;
+  $('score').textContent = msg;
+  setStatus(msg);
+  log(msg);
+}
+
+function paintOsmd() {
+  targets.forEach((t, i) => {
+    const c = colorOf(i);
+    if (osmdPainted[i] === c) return;
+    osmdPainted[i] = c;
+    osmdEls[i].forEach((g) => g.querySelectorAll('path').forEach((p) => { p.setAttribute('fill', c); p.setAttribute('stroke', c); }));
+  });
+  beamSegs.forEach((b) => { const c = colorOf(b.i); if (b.el.getAttribute('fill') !== c) { b.el.setAttribute('fill', c); b.el.setAttribute('stroke', c); } });
 }
 
 function colorOf(i) {
   if (session) {
     const r = session.results[i];
+    if (r.status === 'skipped') return COLORS.idle;
     if (r.status !== 'pending') return COLORS[r.status];
     if (r.wrong.length) return COLORS.wrong;
-    if (mode === 'wait' && running && session.index === i) return COLORS.current;
-  } else if (mode === 'wait' && running && i === 0) return COLORS.current;
+    if (running && T.focusOf(session.targets, session.results).includes(i)) return COLORS.current;
+  } else if (mode === 'wait' && running && T.firstGroup(targets, T.beatOfBar(barStarts, fromBar)).includes(targets[i])) return COLORS.current;
   return COLORS.idle;
 }
 
+//TODO: etichette dei nomi note (C4 / Do4) verificate solo a riposo in Chromium headless: a 390px sono molto piccole (come tutto lo spartito), da valutare su telefono vero e durante un esercizio
+//TODO: spartito di Teoria (chiave a sinistra e barra finale a destra fisse, note che scorrono in mezzo) verificato solo in Chromium headless: da guardare su telefono e con 88 tasti (molte linee addizionali); la nota illuminata dipende da getSVGElement() di VexFlow 4.2.5
+function renderTheoryStaff(n) {
+  const VF = Vex.Flow, L = T.keyboardLayout(n), box = $('theorystaff');
+  box.innerHTML = '';
+  const SP = 42, X0 = 24, clefW = 60, RW = 14, MW = n * SP + 20;
+  const step = (m) => (Math.floor(m / 12) - 1) * 7 + [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6][m % 12];
+  const topExtra = Math.max(0, (step(L.high) - 38) * 5) + 10, botExtra = Math.max(0, (18 - step(L.low)) * 5) + 10;
+  const tY = 20 + topExtra - 40, bY = tY + 160;
+  const lab1 = bY + 80 + botExtra + 22, lab2 = lab1 + 14, H = lab2 + 12;
+  const part = (cls, w) => {
+    const div = document.createElement('div'); div.className = cls; box.appendChild(div);
+    const r = new VF.Renderer(div, VF.Renderer.Backends.SVG);
+    r.resize(w, H);
+    const sv = div.querySelector('svg');
+    sv.setAttribute('viewBox', `0 0 ${w} ${H}`);
+    sv.style.width = w + 'px'; sv.style.height = H + 'px'; sv.style.maxWidth = 'none';
+    return { div, svg: sv, ctx: r.getContext() };
+  };
+  const NONE = VF.Barline.type.NONE;
+  const left = part('stl', X0 + clefW), mid = part('stm', MW), right = part('str', RW);
+  const svg = mid.svg, ctx = mid.ctx;
+  const lt = new VF.Stave(X0, tY, clefW).setEndBarType(NONE).addClef('treble'), lb = new VF.Stave(X0, bY, clefW).setEndBarType(NONE).addClef('bass');
+  lt.setContext(left.ctx).draw(); lb.setContext(left.ctx).draw();
+  new VF.StaveConnector(lt, lb).setType(VF.StaveConnector.type.BRACE).setContext(left.ctx).draw();
+  new VF.StaveConnector(lt, lb).setType(VF.StaveConnector.type.SINGLE_LEFT).setContext(left.ctx).draw();
+  const treble = new VF.Stave(0, tY, MW).setBegBarType(NONE).setEndBarType(NONE), bass = new VF.Stave(0, bY, MW).setBegBarType(NONE).setEndBarType(NONE);
+  treble.setContext(ctx).draw(); bass.setContext(ctx).draw();
+  const rt = new VF.Stave(0, tY, RW).setBegBarType(NONE).setEndBarType(VF.Barline.type.END), rb = new VF.Stave(0, bY, RW).setBegBarType(NONE).setEndBarType(VF.Barline.type.END);
+  rt.setContext(right.ctx).draw(); rb.setContext(right.ctx).draw();
+  new VF.StaveConnector(rt, rb).setType(VF.StaveConnector.type.SINGLE_RIGHT).setContext(right.ctx).draw();
+  const tn = [], bn = [], real = [];
+  L.keys.forEach((k) => {
+    const m = k.midi, nm = T.noteName(m), up = m >= 60;
+    const key = nm.replace(/^([A-G])(#?)(\d+)$/, (x, a, b, c) => a.toLowerCase() + b + '/' + c);
+    const note = new VF.StaveNote({ keys: [key], duration: 'q', clef: up ? 'treble' : 'bass' });
+    if (nm.includes('#')) note.addModifier(new VF.Accidental('#'));
+    (up ? tn : bn).push(note); (up ? bn : tn).push(new VF.GhostNote({ duration: 'q' }));
+    real.push({ m, note });
+  });
+  const vt = new VF.Voice({ num_beats: n, beat_value: 4 }).setStrict(false).addTickables(tn);
+  const vb = new VF.Voice({ num_beats: n, beat_value: 4 }).setStrict(false).addTickables(bn);
+  new VF.Formatter().joinVoices([vt]).joinVoices([vb]).format([vt, vb], n * SP - 10);
+  vt.draw(ctx, treble); vb.draw(ctx, bass);
+  real.forEach(({ m, note }) => {
+    const el = note.getSVGElement();
+    if (el) { el.classList.add('sn'); el.setAttribute('data-midi', m); }
+    const x = (note.getNoteHeadBeginX() + note.getNoteHeadEndX()) / 2;
+    [[T.noteName(m), lab1, true], [T.noteNameIt(m), lab2, false]].forEach(([txt, y, bold]) => {
+      const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      t.setAttribute('x', x); t.setAttribute('y', y); t.setAttribute('text-anchor', 'middle'); t.setAttribute('font-size', '10.5');
+      t.setAttribute('font-weight', bold ? '700' : '400'); t.setAttribute('fill', bold ? '#333' : '#777'); t.setAttribute('font-family', 'system-ui, sans-serif');
+      t.setAttribute('class', 'sn'); t.setAttribute('data-midi', m); t.textContent = txt;
+      svg.appendChild(t);
+    });
+  });
+  const kc = real.find((r) => r.m === 60);
+  mid.div.scrollLeft = kc ? kc.note.getNoteHeadBeginX() - mid.div.clientWidth / 2 : 0;
+  held.forEach((m) => setPressed(m, true));
+}
+
+//TODO: l'estensione per numero di tasti (es. 49 = C2-C6) è la convenzione usuale, non letta dalla Q49 vera: da confrontare premendo il tasto più basso e leggendo il MIDI nel registro; tasto premuto/pallini/tasti PC verificati solo in Chromium headless
+function buildKeyboard(box, n, dots, centerMidi) {
+  const L = T.keyboardLayout(n);
+  const W = 28, H = 140, BW = 17, BH = 84;
+  const ex = dots ? new Set(targets.flatMap((t) => t.midis)) : new Set();
+  const pcKey = {};
+  Object.keys(KEYS).forEach((k) => { pcKey[KEYS[k]] = k; });
+  const title = (m) => `<title>${T.noteName(m)} · ${T.noteNameIt(m)}</title>`;
+  let whites = '', blacks = '';
+  L.keys.forEach((k) => {
+    const m = k.midi, tx = (k.white + 0.5) * W;
+    if (!k.black) {
+      const x = k.white * W;
+      whites += `<g class="kw" data-midi="${m}">${title(m)}<rect x="${x}" y="0" width="${W}" height="${H}" rx="3"/>`
+        + (ex.has(m) ? `<circle cx="${tx}" cy="${H - 44}" r="4" fill="#15171c"/>` : '')
+        + (pcKey[m] ? `<text x="${tx}" y="${H - 31}" text-anchor="middle" font-size="9" fill="#777" font-family="system-ui, sans-serif">[${pcKey[m]}]</text>` : '')
+        + `<text x="${tx}" y="${H - 19}" text-anchor="middle" font-size="10" font-weight="700" fill="#333" font-family="system-ui, sans-serif">${T.noteName(m)}</text>`
+        + `<text x="${tx}" y="${H - 7}" text-anchor="middle" font-size="8.5" fill="#777" font-family="system-ui, sans-serif">${T.noteNameIt(m)}</text></g>`;
+    } else {
+      const cx = (k.white + 1) * W;
+      blacks += `<g class="kb" data-midi="${m}">${title(m)}<rect x="${cx - BW / 2}" y="0" width="${BW}" height="${BH}" rx="2"/>`
+        + (ex.has(m) ? `<circle cx="${cx}" cy="${BH - 34}" r="3.5" fill="#fff"/>` : '')
+        + (pcKey[m] ? `<text x="${cx}" y="${BH - 9}" text-anchor="middle" font-size="9" fill="#e5e7eb" font-family="system-ui, sans-serif">[${pcKey[m]}]</text>` : '')
+        + '</g>';
+    }
+  });
+  box.innerHTML = `<svg viewBox="0 0 ${L.whites * W} ${H}" style="min-width:${L.whites * 24}px" role="img" aria-label="Tastiera da ${n} tasti">${whites}${blacks}</svg>`;
+  const kc = L.keys.find((k) => k.midi === centerMidi);
+  box.scrollLeft = kc ? (kc.white + 0.5) * (box.firstChild.getBoundingClientRect().width / L.whites) - box.clientWidth / 2 : 0;
+  held.forEach((m) => { const g = box.querySelector(`[data-midi="${m}"]`); if (g) g.classList.add('pressed'); });
+}
+
+function renderKeyboard() {
+  const n = Number($('keys').value), L = T.keyboardLayout(n);
+  buildKeyboard($('keyboard'), n, true, 60);
+  if (tab === 'teoria') renderTheoryStaff(n);
+  if ($('guide').checked) buildKeyboard($('guidekb'), n, false, targets.length ? targets[0].midi : 60);
+  $('guiden').textContent = n;
+
+  const first = targets.length ? targets[0].midi : 60, p = targets.length ? T.keyPosition(first, n) : null, out = T.outOfRange(targets.flatMap((t) => t.midis), n);
+  let info = `${n} tasti: da ${T.noteName(L.low)} a ${T.noteName(L.high)} (${T.noteNameIt(L.low)} – ${T.noteNameIt(L.high)}).`;
+  if (p) info += ` Prima nota dell'esercizio: ${T.noteName(first)} (${T.noteNameIt(first)}) = tasto n. ${p.index} da sinistra, il ${p.nth}° ${T.noteName(first).replace(/\d+$/, '')}.`;
+  const miss = out.length ? ` Con ${n} tasti non arrivi a: ${out.map((m) => T.noteName(m)).join(', ')}.` : '';
+  $('kbinfo').textContent = info + miss;
+  $('guidewarn').textContent = miss.trim() + (miss ? ' Scegli più tasti in Teoria.' : '');
+  guideKey = '';
+  updateGuide(performance.now());
+  applyChordHl();
+  if (tab === 'teoria') revealChord();
+}
+
+// Se l'elemento è fuori vista o vicino al bordo (10% della larghezza), il riquadro scorre con animazione fino a centrarlo.
+function revealIn(box, el) {
+  const b = box.getBoundingClientRect(), r = el.getBoundingClientRect();
+  if (!r.width || !b.width) return;
+  const m = b.width * 0.1;
+  if (r.left >= b.left + m && r.right <= b.right - m) return;
+  const left = Math.max(0, box.scrollLeft + r.left + r.width / 2 - (b.left + b.width / 2));
+  box.scrollTo({ left, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+
+// Tasti tenuti premuti (da pianola o PC): restano illuminati finché non arriva il rilascio.
+const held = new Set();
+function setPressed(midi, on) {
+  document.querySelectorAll(`.kbbox [data-midi="${midi}"]`).forEach((g) => g.classList.toggle('pressed', on));
+}
+function pressKey(midi) {
+  held.add(midi); setPressed(midi, true);
+  if (tab === 'teoria') {
+    [$('theorystaff').querySelector('.stm'), $('keyboard')].filter(Boolean).forEach((box) => { const el = box.querySelector(`g[data-midi="${midi}"]`); if (el) revealIn(box, el); });
+  }
+}
+function releaseKey(midi) { held.delete(midi); setPressed(midi, false); }
+
+// Raccoglie ogni tasto premuto/rilasciato della prova (tempi assoluti di performance.now: finish li porta relativi al «Via!»), per il dettaglio della prova (saveRun).
+function addEvent(t, kind, midi, src, type, index, offsetMs) {
+  if (!running || runEvents.length >= T.RUN_MAX.events) return null;
+  const e = { t, kind, midi, src, type };
+  if (index !== undefined) e.index = index;
+  if (offsetMs !== undefined) e.offsetMs = offsetMs;
+  runEvents.push(e);
+  return e;
+}
+// Tasto lasciato dall'utente (non per blur): a tempo le note lunghe rilasciate troppo presto non valgono.
+//TODO: i note-off della pianola vera (Q49) non sono provati: la tenuta delle note lunghe dipende da loro (verificato solo con keyup sintetici in Chromium headless)
+function noteOff(midi, t, src) {
+  releaseKey(midi);
+  if (!running || !session || tab === 'teoria') return;
+  const ev = addEvent(t, 'off', midi, src, 'released');
+  if (mode !== 'timed') return;
+  const r = session.release(midi, t);
+  if (!r) return;
+  if (ev) { ev.type = 'short'; ev.index = r.index; }
+  const what = T.labelOf(session.targets[r.index].midis);
+  log(`${src}: ${T.noteName(midi)} (${midi}) rilasciata dopo ${Math.round(r.heldMs)} ms, ne servivano ${Math.round(r.neededMs)} -> short`);
+  setStatus(`${what}: rilasciato troppo presto (${Math.round(r.heldMs)} ms su ${Math.round(r.neededMs)} ms da tenere)`);
+  renderScore();
+}
+
+//TODO: guida sulla tastiera non provata con pianola e audio veri: a tempo il tasto «ora» segue startMs (con outputLatency e Calibrazione), quindi può essere sfasato rispetto al click udibile
+let guideKey = '';
+function updateGuide(now) {
+  if (!$('guide').checked) return;
+  let g;
+  if (running && session) {
+    const timed = mode === 'timed';
+    g = T.keyGuide(session.targets, session.results, timed ? T.beatAt(now, session.startMs, session.beatMs) : null, timed ? session.tolMs / session.beatMs : 0);
+  } else if (!session) { const fb = fromBeatNow(); g = T.keyGuide(targets, targets.map((t) => ({ status: t.beat < fb ? 'skipped' : 'pending' })), null, 0); }
+  else g = { now: [], next: [] };
+  const key = g.now.join(',') + '/' + g.next.join(',');
+  if (key === guideKey) return;
+  guideKey = key;
+  const box = $('guidekb');
+  box.querySelectorAll('.g-now, .g-next').forEach((e) => e.classList.remove('g-now', 'g-next'));
+  const mark = (ms, cls) => ms.map((m) => box.querySelector(`[data-midi="${m}"]`)).filter(Boolean).map((el) => { el.classList.add(cls); return el; });
+  const nextEls = mark(g.next, 'g-next'), nowEls = mark(g.now, 'g-now');
+  const t = nowEls[0] || nextEls[0];
+  if (t) revealIn(box, t);
+}
+
+function noteLabel(svg, x, y, text, bold, size) {
+  const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  t.setAttribute('x', x); t.setAttribute('y', y); t.setAttribute('text-anchor', 'middle');
+  t.setAttribute('font-size', size || '11'); t.setAttribute('font-weight', bold ? '700' : '400');
+  t.setAttribute('fill', bold ? '#333' : '#777'); t.setAttribute('font-family', 'system-ui, sans-serif');
+  t.textContent = text;
+  svg.appendChild(t);
+}
+
+//TODO: rigo del basso e accordi verificati solo a riposo e con tasti del PC in Chromium headless: da provare durante un esercizio con la Q49 (3 note entro 80 ms), su telefono e con il cursore a tempo sui due righi
 function renderScore() {
+  if (!ex) return;
+  if (ex.xml) { paintOsmd(); placePlayhead(performance.now()); updateGuide(performance.now()); return; }
   const VF = Vex.Flow;
   const box = $('score');
   box.innerHTML = '';
-  const perRow = 4, mw = 210, firstExtra = 70, rowH = 130;
+  const hasBass = !!bassMeasures;
+  const perRow = 4, mw = 210, firstExtra = 70, rowH = hasBass ? 270 : 130, bassDy = hasBass ? 125 : 100, left = hasBass ? 28 : 10;
   const rows = Math.ceil(measures.length / perRow);
-  const W = 20 + firstExtra + perRow * mw, H = rows * rowH + 20;
+  const W = left + 10 + firstExtra + perRow * mw, H = rows * rowH + 20;
   const renderer = new VF.Renderer(box, VF.Renderer.Backends.SVG);
   renderer.resize(W, H);
   const svg = box.querySelector('svg');
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.removeAttribute('width'); svg.removeAttribute('height'); svg.style.width = '100%'; svg.style.height = 'auto';
   const ctx = renderer.getContext();
-  let ti = 0;
+  const makeNote = (ev, clef) => {
+    const n = new VF.StaveNote({ keys: ev.rest ? [clef === 'bass' ? 'd/3' : 'b/4'] : ev.keys, duration: ev.dur + (ev.dotted ? 'd' : '') + (ev.rest ? 'r' : ''), clef });
+    if (ev.dotted) VF.Dot.buildAndAttach([n], { all: true });
+    ev.accs.forEach((a, k) => { if (a) n.addModifier(new VF.Accidental(a === '#' ? '#' : 'b'), k); });
+    if (!ev.rest) {
+      const c = colorOf(targets.indexOf(ev)), st = { fillStyle: c, strokeStyle: c };
+      n.setStyle(st); if (n.setStemStyle) n.setStemStyle(st);
+    }
+    return n;
+  };
+  const headX = (n) => (n.getNoteHeadBeginX() + n.getNoteHeadEndX()) / 2;
+  anchors = []; staveYs = []; bars = [];
   measures.forEach((m, mi) => {
     const row = Math.floor(mi / perRow), col = mi % perRow;
-    const x = col === 0 ? 10 : 10 + firstExtra + col * mw;
-    const stave = new VF.Stave(x, 10 + row * rowH, col === 0 ? mw + firstExtra : mw);
-    if (col === 0) stave.addClef('treble');
-    if (mi === 0) stave.addTimeSignature(ex.timeSig);
-    stave.setContext(ctx).draw();
-    const notes = m.map((ev) => {
-      const n = new VF.StaveNote({ keys: [ev.key], duration: ev.dur + (ev.dotted ? 'd' : '') + (ev.rest ? 'r' : ''), clef: 'treble' });
-      if (ev.dotted) VF.Dot.buildAndAttach([n], { all: true });
-      if (ev.acc) n.addModifier(new VF.Accidental(ev.acc === '#' ? '#' : 'b'));
-      if (!ev.rest) {
-        const c = colorOf(ti++), st = { fillStyle: c, strokeStyle: c };
-        n.setStyle(st); if (n.setStemStyle) n.setStemStyle(st);
-      }
-      return n;
-    });
+    const x = col === 0 ? left : left + firstExtra + col * mw, y = 10 + row * rowH, w = col === 0 ? mw + firstExtra : mw;
+    const stave = new VF.Stave(x, y, w), bstave = hasBass ? new VF.Stave(x, y + bassDy, w) : null;
+    const staves = bstave ? [stave, bstave] : [stave];
+    if (col === 0) { stave.addClef('treble'); if (bstave) bstave.addClef('bass'); }
+    if (mi === 0) staves.forEach((st) => st.addTimeSignature(ex.timeSig));
+    if (mi === measures.length - 1) staves.forEach((st) => st.setEndBarType(VF.Barline.type.END));
+    if (bstave) { const sx = Math.max(stave.getNoteStartX(), bstave.getNoteStartX()); staves.forEach((st) => st.setNoteStartX(sx)); }
+    staves.forEach((st) => st.setContext(ctx).draw());
+    if (bstave) {
+      const C = VF.StaveConnector.type;
+      const link = (type) => new VF.StaveConnector(stave, bstave).setType(type).setContext(ctx).draw();
+      if (col === 0) { link(C.BRACE); link(C.SINGLE_LEFT); }
+      link(mi === measures.length - 1 ? C.BOLD_DOUBLE_RIGHT : C.SINGLE_RIGHT);
+    }
+    const notes = m.map((ev) => makeNote(ev, 'treble'));
     const voice = new VF.Voice({ num_beats: ex.beatsPerBar, beat_value: 4 }).setStrict(false).addTickables(notes);
+    const bnotes = bstave ? bassMeasures[mi].map((ev) => makeNote(ev, 'bass')) : [];
+    const bvoice = bstave ? new VF.Voice({ num_beats: ex.beatsPerBar, beat_value: 4 }).setStrict(false).addTickables(bnotes) : null;
     const beams = VF.Beam.generateBeams(notes);
-    new VF.Formatter().joinVoices([voice]).format([voice], stave.getNoteEndX() - stave.getNoteStartX() - 12);
+    const fmt = new VF.Formatter().joinVoices([voice]);
+    if (bvoice) fmt.joinVoices([bvoice]);
+    fmt.format(bvoice ? [voice, bvoice] : [voice], stave.getNoteEndX() - stave.getNoteStartX() - 12);
     voice.draw(ctx, stave);
+    if (bvoice) bvoice.draw(ctx, bstave);
     beams.forEach((b) => b.setContext(ctx).draw());
+    const pts = notes.map((n, k) => ({ beat: m[k].beat, x: headX(n) }));
+    const last = m[m.length - 1];
+    pts.push({ beat: last.beat + last.beats, x: stave.getX() + stave.getWidth() });
+    anchors.push(pts);
+    staveYs.push({ top: stave.getYForLine(0), bottom: (bstave || stave).getYForLine(4) });
+    bars.push({ left: stave.getX(), right: stave.getX() + stave.getWidth(), top: stave.getYForLine(0), bottom: (bstave || stave).getYForLine(4) });
+    m.forEach((ev, k) => {
+      if (ev.rest) return;
+      noteLabel(svg, pts[k].x, stave.getYForLine(4) + 34, T.noteName(ev.midi), true);
+      noteLabel(svg, pts[k].x, stave.getYForLine(4) + 47, T.noteNameIt(ev.midi), false);
+    });
+    if (bstave) bassMeasures[mi].forEach((ev, k) => {
+      if (ev.rest) return;
+      const sym = T.chordSymbol(ev.midis), cx = headX(bnotes[k]);
+      if (sym) noteLabel(svg, cx, y + 18, sym, true, '17');
+      noteLabel(svg, cx, bstave.getYForLine(4) + 34, ev.midis.map(T.noteName).join('+'), true);
+      noteLabel(svg, cx, bstave.getYForLine(4) + 47, ev.midis.map(T.noteNameIt).join('+'), false);
+    });
   });
+  anchors = T.bridgeAnchors(anchors, perRow);
+  drawStartMark();
+  playEl = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+  playEl.setAttribute('stroke', '#15171c'); playEl.setAttribute('stroke-width', '3'); playEl.setAttribute('stroke-linecap', 'round'); playEl.setAttribute('opacity', '.6');
+  playEl.setAttribute('display', 'none');
+  svg.appendChild(playEl);
+  placePlayhead(performance.now());
+  updateGuide(performance.now());
+}
+
+//TODO: sincronia tra cursore/pallini e click udibile non misurata su audio/schermo veri (si basa su startMs, che include outputLatency e Calibrazione): se sfasata, regolare con «Calibrazione»
+// Cursore e pallini dei battiti: solo a tempo e con la prova in corso; il cursore arriva sulla nota nell'istante in cui va suonata.
+function placePlayhead(now) {
+  if (!playEl) return;
+  if (mode !== 'timed' || !running || !session || !anchors.length) { playEl.setAttribute('display', 'none'); return; }
+  const beat = T.beatAt(now, session.startMs, session.beatMs), counting = beat < session.fromBeat;
+  const p = T.playheadAt(Math.max(beat, session.fromBeat), anchors), y = staveYs[p.m];
+  playEl.setAttribute('x1', p.x); playEl.setAttribute('x2', p.x);
+  playEl.setAttribute('y1', y.top - 14); playEl.setAttribute('y2', y.bottom + 14);
+  playEl.removeAttribute('display');
+  const idx = T.beatInBar(beat, ex.beatsPerBar), key = counting ? 'c' : String(idx);
+  if (key !== lastBeatKey) {
+    lastBeatKey = key;
+    beatEls.forEach((el, i) => el.classList.toggle('on', !counting && i === idx));
+  }
+}
+
+function buildBeats() {
+  const box = $('beats'); box.innerHTML = ''; beatEls = []; lastBeatKey = '';
+  for (let i = 0; i < ex.beatsPerBar; i++) {
+    const d = document.createElement('span');
+    d.className = 'beat'; d.textContent = i + 1;
+    box.appendChild(d); beatEls.push(d);
+  }
+}
+
+function showBeats(on) {
+  $('beats').hidden = !on;
+  lastBeatKey = '';
+  beatEls.forEach((el) => el.classList.remove('on'));
 }
 
 function renderChips() {
   const box = $('chips'); box.innerHTML = '';
   if (!session) return;
   session.results.forEach((r, i) => {
+    if (r.status === 'skipped') return;
     const d = document.createElement('span');
     const st = r.status === 'pending' && r.wrong.length ? 'missed' : r.status;
     d.className = 'chip ' + st;
     const off = r.offsetMs === null ? '' : ` ${r.offsetMs > 0 ? '+' : ''}${Math.round(r.offsetMs)} ms`;
-    d.textContent = `${i + 1}. ${T.noteName(targets[i].midi)}${off}${r.wrong.length ? ' (✗' + r.wrong.length + ')' : ''}`;
+    d.textContent = `${i + 1}. ${T.labelOf(targets[i].midis)}${off}${r.wrong.length ? ' (✗' + r.wrong.length + ')' : ''}`;
     box.appendChild(d);
   });
 }
 
 function setStatus(t) { $('status').textContent = t; }
+// «C3+E3+G3 e G4»: le note del gruppo da suonare ora, mano sinistra e destra insieme.
+function focusLabel(s) { return T.focusOf(s.targets, s.results).map((i) => T.labelOf(s.targets[i].midis)).join(' e '); }
+const fromBeatNow = () => T.beatOfBar(barStarts, fromBar);
+function startLabel() { return T.firstGroup(targets, fromBeatNow()).map((t) => T.labelOf(t.midis)).join(' e '); }
+function idleStatus() { return !targets.length ? 'Carico lo spartito…' : `Suona ${startLabel()} per partire${fromBar > 1 ? ' dalla battuta ' + fromBar : ''}, o premi Inizia.`; }
+
+// ---------- Ripartenza da una battuta
+function drawStartMark() {
+  const svg = $('score').querySelector('svg');
+  if (!svg) return;
+  svg.querySelectorAll('.startmark').forEach((e) => e.remove());
+  const b = bars && bars[fromBar - 1];
+  if (!b || fromBar <= 1) return;
+  const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  r.setAttribute('class', 'startmark'); r.setAttribute('x', b.left); r.setAttribute('y', b.top - 18);
+  r.setAttribute('width', b.right - b.left); r.setAttribute('height', b.bottom - b.top + 52); r.setAttribute('rx', 6);
+  r.setAttribute('fill', '#475569'); r.setAttribute('fill-opacity', '.13'); r.setAttribute('pointer-events', 'none');
+  svg.insertBefore(r, svg.firstChild);
+}
+function setFromBar(n) {
+  fromBar = Math.min(barStarts.length, Math.max(1, Math.floor(n) || 1));
+  $('from').value = fromBar;
+  drawStartMark();
+  guideKey = ''; updateGuide(performance.now());
+  if (!session) setStatus(idleStatus());
+}
+$('from').onchange = () => setFromBar(Number($('from').value));
+$('from').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
+$('score').addEventListener('click', (e) => {
+  const svg = $('score').querySelector('svg'), ctm = svg && svg.getScreenCTM();
+  if (!bars || !ctm) return;
+  const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+  const p = pt.matrixTransform(ctm.inverse());
+  let i = T.barAt(bars, p.x, p.y);
+  if (i < 0) i = T.barAt(bars, p.x, p.y, 30);
+  if (i < 0) return;
+  setFromBar(i + 1);
+  if (running) start();
+});
 
 function log(msg) {
   const box = $('log'), d = new Date(), p2 = (n) => String(n).padStart(2, '0');
   const line = `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())} ${msg}`;
   console.log('[LOG] ' + msg);
+  if (collectLog) { runLog.push(line); if (runLog.length > T.RUN_MAX.log) runLog.shift(); }
   box.insertBefore(document.createTextNode(line + '\n'), box.firstChild);
-  while (box.childNodes.length > 40) box.removeChild(box.lastChild);
+  while (box.childNodes.length > 400) box.removeChild(box.lastChild);
 }
 
 // ---------- Audio (metronomo e suono)
 function ensureAudio() {
   if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
-  if (audio.state === 'suspended') audio.resume();
+  if (audio.state === 'suspended') audio.resume().catch((e) => console.warn('[AUDIO] resume rifiutato', e.message));
   return audio;
 }
-function tone(freq, when, dur, gain, type) {
+// Un AudioContext appena creato o ripreso parte «suspended» e il suo orologio (currentTime) resta fermo finché il dispositivo audio non si apre: programmare i toni prima di allora li fa suonare in ritardo o mai, mentre il conto a video corre. Per questo il tempo si programma solo a contesto «running».
+async function audioReady(timeoutMs) {
+  const ctx = ensureAudio();
+  if (ctx.state === 'running') return ctx;
+  const t0 = performance.now();
+  if (!timeoutMs) timeoutMs = navigator.userActivation && navigator.userActivation.hasBeenActive ? 4000 : 1500;
+  await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, timeoutMs))]);
+  console.log(`[TIMING] audio pronto ${Math.round(performance.now() - t0)} ms (stato ${ctx.state})`);
+  return ctx.state === 'running' ? ctx : null;
+}
+function tone(freq, when, dur, gain, type, dest) {
   const o = audio.createOscillator(), g = audio.createGain();
   o.type = type; o.frequency.value = freq;
   g.gain.setValueAtTime(gain, when); g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
-  o.connect(g).connect(audio.destination); o.start(when); o.stop(when + dur + 0.02);
+  o.connect(g).connect(dest || audio.destination); o.start(when); o.stop(when + dur + 0.02);
+  return o;
 }
+//TODO: lo stop dei click è verificato contando gli oscillatori fermati in Chromium headless, non all'orecchio con audio vero: provare cambio modalità, «Ferma» e interruttore con le casse
+function stopClicks() {
+  clickOscs.forEach((o) => { try { o.stop(); } catch (e) { console.warn('[AUDIO] oscillatore già fermo', e.message); } });
+  clickOscs = [];
+  if (clickBus) { clickBus.disconnect(); clickBus = null; }
+}
+function applyMetro() { if (clickBus) clickBus.gain.value = $('metro').checked ? 1 : 0; }
 function playNote(midi) {
   ensureAudio();
   tone(440 * 2 ** ((midi - 69) / 12), audio.currentTime, 0.6, 0.25, 'triangle');
 }
 
 // ---------- Avvio e fine
-function start() {
+function syncButtons() {
+  $('go').textContent = running ? 'Ricomincia' : 'Inizia';
+  $('stop').disabled = !running;
+}
+function showCount(txt, via) {
+  const el = $('countdown');
+  if (txt === countShown) return;
+  countShown = txt;
+  el.hidden = !txt; el.textContent = txt; el.classList.toggle('via', !!via);
+}
+
+//TODO: conta alla rovescia, suoni della conta, «Via!» e ripartenza da una battuta verificati solo in Chromium headless con tasti sintetici (suoni contati, non ascoltati): da provare con audio, pianola e touch veri
+async function start() {
+  blockedStart = false;
   stop();
+  const seq = ++startSeq;
   mode = $('mode').value;
-  const tolMs = Number($('tol').value);
+  const tolMs = Number($('tol').value), fromBeat = fromBeatNow();
+  if (!T.firstGroup(targets, fromBeat).length) { setStatus(`Dalla battuta ${fromBar} non ci sono note da suonare: scegli un'altra battuta.`); return; }
   $('chips').innerHTML = '';
   running = true;
-  $('start').disabled = true; $('stop').disabled = false;
+  runEvents = []; runLog = []; runT0 = performance.now(); runOutLat = null; collectLog = true;
+  log(`Avvio: ${ex.name}, ${mode === 'timed' ? 'a tempo ' + Number($('bpm').value) + ' BPM, tolleranza ±' + tolMs + ' ms, calibrazione ' + Number($('calib').value) + ' ms, conta ' + $('countn').value : 'aspetta'}, dalla battuta ${fromBar}, metronomo ${$('metro').checked ? 'sì' : 'no'}, suono nel browser ${$('sound').checked ? 'sì' : 'no'}`);
+  syncButtons();
+  showBeats(mode === 'timed');
+  if (mode === 'timed') {
+    setStatus('Attivo l\'audio…');
+    const ctx = await audioReady();
+    if (seq !== startSeq) return;
+    if (!ctx) {
+      stop();
+      const gesto = navigator.userActivation && navigator.userActivation.hasBeenActive;
+      blockedStart = !gesto;
+      setStatus(gesto ? 'L\'audio del computer non si attiva (dispositivo lento o occupato): riprova tra un attimo.' : 'Audio bloccato dal browser: clicca sulla pagina o premi un tasto del PC, la prova riparte da sola.');
+      log(`Audio non attivo (stato ${audio.state}, gesto sulla pagina: ${gesto ? 'sì' : 'no'})`);
+      return;
+    }
+  }
   if (mode === 'wait') {
-    session = new T.WaitSession(targets);
-    setStatus(`Suona ${T.noteName(targets[0].midi)}`);
+    session = new T.WaitSession(targets, { fromBeat });
+    setStatus(`Suona ${focusLabel(session)}`);
   } else {
     const bpm = Number($('bpm').value), beatMs = 60000 / bpm;
-    const ctx = ensureAudio();
-    const lead = 0.15, countBeats = 4;
+    const ctx = audio;
+    const lead = 0.15, countBeats = Math.min(8, Math.max(1, Math.floor(Number($('countn').value)) || 4));
     const outLat = (ctx.outputLatency || ctx.baseLatency || 0) * 1000;
+    runOutLat = outLat;
+    log(`Audio: stato ${ctx.state}, latenza di uscita ${outLat.toFixed(1)} ms (outputLatency ${ctx.outputLatency}, baseLatency ${ctx.baseLatency}), ${ctx.sampleRate} Hz`);
     const p0 = performance.now(), a0 = ctx.currentTime + lead;
-    const totalBeats = measures.flat().reduce((s, ev) => s + ev.beats, 0);
-    for (let k = 0; k < countBeats + totalBeats; k++) {
-      const accent = k % ex.beatsPerBar === 0;
-      tone(accent ? 1500 : 1000, a0 + (k * beatMs) / 1000, 0.04, 0.3, 'square');
+    clickBus = ctx.createGain(); clickBus.connect(ctx.destination); applyMetro();
+    for (let k = 0; k < countBeats + Math.ceil(totalBeats - fromBeat); k++) {
+      const when = a0 + (k * beatMs) / 1000, cue = T.countInCue(k, countBeats);
+      // La conta e il «Via!» suonano anche a metronomo spento (vanno dritti a destination, non passano da clickBus): servono a chi non guarda il numero.
+      if (cue) clickOscs.push(tone(cue.freq, when, cue.dur, 0.35, 'sine'));
+      if (k < countBeats) continue;
+      const accent = T.beatInBar(fromBeat + k - countBeats, ex.beatsPerBar) === 0;
+      clickOscs.push(tone(accent ? 1500 : 1000, when, 0.04, 0.3, 'square', clickBus));
     }
     const firstClickMs = p0 + lead * 1000 + outLat + Number($('calib').value);
     countIn = { firstClickMs, beatMs, countBeats };
-    session = new T.TimedSession(targets, { bpm, startMs: firstClickMs + countBeats * beatMs, tolMs });
-    setStatus('Conta… 1');
+    session = new T.TimedSession(targets, { bpm, startMs: firstClickMs + countBeats * beatMs - fromBeat * beatMs, tolMs, fromBeat });
+    setStatus(`Conta… al «Via!» suona ${startLabel()}`);
+    showCount(String(countBeats));
   }
   renderScore();
   requestAnimationFrame(loop);
 }
 
 function stop() {
+  startSeq++; collectLog = false;
   running = false; session = null; countIn = null;
-  $('start').disabled = false; $('stop').disabled = true;
+  $('result').hidden = true;
+  stopClicks();
+  showBeats(false);
+  showCount('');
+  syncButtons();
 }
 
 function finish() {
-  running = false;
-  $('start').disabled = false; $('stop').disabled = true;
+  running = false; countIn = null;
+  stopClicks();
+  showBeats(false);
+  showCount('');
+  syncButtons();
   const s = T.summary(session);
-  if (mode === 'wait') setStatus(`Fatto! Note sbagliate: ${s.wrong}.`);
-  else {
-    const m = s.meanOffsetMs === null ? '' : ` In media ${Math.abs(Math.round(s.meanOffsetMs))} ms in ${s.meanOffsetMs < 0 ? 'anticipo' : 'ritardo'}.`;
-    setStatus(`A tempo ${s.ok}/${s.total}, presto ${s.early}, tardi ${s.late}, mancate ${s.missed}, note sbagliate ${s.wrong}.${m}`);
-  }
+  const text = summaryText(s, mode);
+  setStatus(text);
+  const g = T.grade(s, mode);
+  log(`Fine prova: ${text} Punteggio ${g.percent}%, ${g.stars} ${g.stars === 1 ? 'stella' : 'stelle'}`);
+  const at = new Date().toISOString();
+  const rec = recordRun(s, g, at);
+  saveLocalProgress(); updateScoreLabels();
+  saveRun(g, at);
+  collectLog = false;
+  showResult(g, rec);
   renderScore(); renderChips();
+}
+
+// Riepilogo di una prova in una riga (stato a fine prova e scheda «Ultima prova»).
+function summaryText(s, m) {
+  if (m === 'wait') return `Fatto! Note sbagliate: ${s.wrong}.`;
+  const avg = s.meanOffsetMs === null ? '' : ` In media ${Math.abs(Math.round(s.meanOffsetMs))} ms in ${s.meanOffsetMs < 0 ? 'anticipo' : 'ritardo'}.`;
+  return `A tempo ${s.ok}/${s.total}, presto ${s.early}, tardi ${s.late}, rilasciate troppo presto ${s.short}, mancate ${s.missed}, note sbagliate ${s.wrong}.${avg}`;
+}
+
+//TODO: scheda vista in pagina solo dopo una prova in «Aspetta»; a tempo (e con la pianola vera) non provata, vedi SOSPESI.md
+// Scheda di fine prova: stelle (giallo, non è uno dei colori dei tempi), percentuale e confronto col record (rec: esito di recordRun); i dettagli restano nella riga di stato.
+function showResult(g, rec, m = mode, box = $('result')) {
+  const STAR = '<svg class="star%C" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 18l-6.4 3.6L7 14.5 1.7 9.5l7.2-.9z"/></svg>';
+  box.innerHTML = `<div class="stars">${[0, 1, 2].map((i) => STAR.replace('%C', i < g.stars ? ' on' : '')).join('')}</div><div class="pct">${g.percent}%</div><div class="what">${g.stars} ${g.stars === 1 ? 'stella' : 'stelle'} su 3 · ${m === 'wait' ? 'senza errori = 100%' : 'a tempo, note sbagliate e mancate tolgono punti'}</div>${rec ? `<div class="rec">${rec}</div>` : ''}`;
+  box.hidden = false;
 }
 
 function loop() {
   if (!running || !session) return;
   const now = performance.now();
   let dirty = session.tick(now);
-  if (mode === 'timed' && countIn && now < session.startMs) {
-    const n = Math.min(countIn.countBeats, Math.max(1, Math.floor((now - countIn.firstClickMs) / countIn.beatMs) + 1));
-    setStatus(`Conta… ${n}`);
-  } else if (mode === 'timed' && countIn) { countIn = null; setStatus('Via!'); }
+  if (mode === 'timed' && countIn) {
+    const n = T.countdownAt(now, countIn.firstClickMs, countIn.beatMs, countIn.countBeats);
+    if (n > 0) showCount(String(n));
+    else if (now < session.goMs + 700) { if (countShown !== 'Via!') setStatus(`Via! Suona ${startLabel()}`); showCount('Via!', true); }
+    else { countIn = null; showCount(''); }
+  }
   if (session.finished) { finish(); return; }
-  if (dirty) renderScore();
+  if (dirty) renderScore(); else placePlayhead(now);
+  updateGuide(now);
   requestAnimationFrame(loop);
 }
 
 // ---------- Note in ingresso (MIDI o tastiera del PC)
+// Ripartenza dalla pianola: primo e ultimo tasto della tastiera scelta («Tastiera», 49 tasti = C2 e C6) premuti insieme, anche a prova in corso (come R). Sono tasti riservati: non contano come note, a meno che l'esercizio li usi (allora il gesto è spento).
+//TODO: il gesto non è provato con la pianola vera: gli estremi sono dedotti dal numero di tasti scelto (non letti dalla Q49) e i 400 ms (T.RESTART_WINDOW_MS) sono da tarare con le due mani
+let restartG = null;
+function restartPress(midi, t) {
+  const n = Number($('keys').value);
+  if (!T.restartAvailable(targets, n)) return null;
+  const k = T.restartKeys(n);
+  if (!restartG || restartG.low !== k.low || restartG.high !== k.high) restartG = new T.RestartGesture(k);
+  return restartG.press(midi, t);
+}
 function noteOn(midi, t, src) {
+  pressKey(midi);
   if ($('sound').checked) playNote(midi);
   $('midi').dataset.last = T.noteName(midi);
-  if (!running || !session) { log(`${src}: ${T.noteName(midi)} (${midi}) ricevuta ma nessun esercizio in corso: premi Inizia`); return; }
+  if (tab === 'teoria') {
+    const n = Number($('keys').value), L = T.keyboardLayout(n);
+    $('kbpress').textContent = `Ultima nota (${src === 'MIDI' ? 'pianola' : 'tastiera del PC'}): ${T.noteName(midi)} (${T.noteNameIt(midi)})`
+      + (T.outOfRange([midi], n).length ? ` – fuori da questa tastiera (${T.noteName(L.low)}–${T.noteName(L.high)}): scegli più tasti per vederla` : '');
+    return;
+  }
+  const rs = restartPress(midi, t);
+  if (rs === 'first') {
+    addEvent(t, 'on', midi, src, 'restart');
+    log(`${src}: ${T.noteName(midi)} (${midi}) tasto di ripartenza (non conta come nota): premi anche ${T.noteName(midi === restartG.low ? restartG.high : restartG.low)} entro ${restartG.windowMs} ms per ricominciare`);
+    return;
+  }
+  if (rs === 'done') { log(`${src}: ${T.noteName(midi)} (${midi}) primo e ultimo tasto insieme: ricomincio${running ? ' (prova in corso interrotta, non si salva)' : ''}`); start(); return; }
+  const starter = !running && T.startsOn(session, targets, midi, fromBeatNow());
+  if (starter) { start(); log(`${src}: ${T.noteName(midi)} (${midi}) prima nota: parto (${mode}, ${targets.length} note)`); }
+  if (!running || !session) {
+    if (running) addEvent(t, 'on', midi, src, starter ? 'start' : 'ignored');
+    if (!starter) log(`${src}: ${T.noteName(midi)} (${midi}) ricevuta, ma per partire serve ${startLabel()}`);
+    return;
+  }
   const r = session.press(midi, t);
-  log(`${src}: ${T.noteName(midi)} (${midi}) -> ${r.type}${r.expected !== undefined ? ', attesa ' + T.noteName(r.expected) : ''}${r.offsetMs !== undefined ? ', ' + Math.round(r.offsetMs) + ' ms' : ''}`);
-  if (r.type === 'wrong') setStatus(`Hai suonato ${T.noteName(midi)}, serve ${T.noteName(r.expected)}`);
-  else if (mode === 'wait' && r.type === 'ok' && !session.finished) setStatus(`Bene! Ora ${T.noteName(targets[session.index].midi)}`);
-  else if (mode === 'timed' && (r.type === 'early' || r.type === 'late')) setStatus(`${T.noteName(midi)}: ${r.type === 'early' ? 'presto' : 'tardi'} di ${Math.abs(Math.round(r.offsetMs))} ms`);
-  else if (mode === 'timed' && r.type === 'ok') setStatus(`${T.noteName(midi)}: a tempo`);
+  addEvent(t, 'on', midi, src, r.type, r.index, r.offsetMs);
+  const names = (ms) => ms.map(T.noteName).join(', ');
+  const what = r.index !== undefined && session.targets[r.index] ? T.labelOf(session.targets[r.index].midis) : T.noteName(midi);
+  log(`${src}: ${T.noteName(midi)} (${midi}) -> ${r.type}${r.expected !== undefined ? ', attese ' + names(r.expected) : ''}${r.missing !== undefined ? ', mancano ' + names(r.missing) : ''}${r.offsetMs !== undefined ? ', ' + Math.round(r.offsetMs) + ' ms' : ''}`);
+  if (r.type === 'wrong') setStatus(`Hai suonato ${T.noteName(midi)}, servono ${names(r.expected)}`);
+  else if (r.type === 'partial') setStatus(`Accordo: mancano ${names(r.missing)} (tutte le note entro ${session.chordMs} ms)`);
+  else if (mode === 'wait' && r.type === 'ok' && !session.finished) setStatus(`Bene! Ora ${focusLabel(session)}`);
+  else if (mode === 'timed' && (r.type === 'early' || r.type === 'late')) setStatus(`${what}: ${r.type === 'early' ? 'presto' : 'tardi'} di ${Math.abs(Math.round(r.offsetMs))} ms${holdHint(r)}`);
+  else if (mode === 'timed' && r.type === 'ok') setStatus(`${what}: a tempo${holdHint(r)}`);
   if (session.finished) finish(); else renderScore();
 }
+
+// Nota lunga appena presa: ricorda di tenerla premuta.
+function holdHint(r) { return session.results[r.index].holdUntil !== undefined ? ', tienila premuta' : ''; }
 
 async function initMidi() {
   if (!navigator.requestMIDIAccess) { $('midi').textContent = 'MIDI: questo browser non supporta Web MIDI (usa Chromium o Chrome). Resta la tastiera del PC.'; return; }
@@ -260,6 +1226,7 @@ async function initMidi() {
         const [st, d1, d2] = e.data;
         if (st !== 0xf8 && st !== 0xfe) log(`MIDI grezzo da "${input.name}": ${[...e.data].map((b) => b.toString(16).padStart(2, '0')).join(' ')}`);
         if ((st & 0xf0) === 0x90 && d2 > 0) noteOn(d1, e.timeStamp, 'MIDI');
+        else if ((st & 0xf0) === 0x80 || (st & 0xf0) === 0x90) noteOff(d1, e.timeStamp, 'MIDI');
       };
     }
     $('midi').textContent = names.length ? 'MIDI: ' + names.join(', ') : 'MIDI: nessuna pianola trovata, collegala e ricarica.';
@@ -268,7 +1235,7 @@ async function initMidi() {
   refresh();
 }
 
-const KEYS = { a: 60, w: 61, s: 62, e: 63, d: 64, f: 65, t: 66, g: 67, y: 68, h: 69, u: 70, j: 71, k: 72 };
+const KEYS = { a: 60, w: 61, s: 62, e: 63, d: 64, f: 65, t: 66, g: 67, y: 68, h: 69, u: 70, j: 71, k: 72, z: 48, x: 50, c: 52, v: 53, b: 55, n: 57, m: 59 };
 addEventListener('keydown', (e) => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   const m = KEYS[e.key.toLowerCase()];
@@ -277,14 +1244,609 @@ addEventListener('keydown', (e) => {
   noteOn(m, e.timeStamp, 'Tastiera');
 });
 
+addEventListener('keyup', (e) => { const m = KEYS[e.key.toLowerCase()]; if (m !== undefined) noteOff(m, e.timeStamp, 'Tastiera'); });
+addEventListener('blur', () => { [...held].forEach(releaseKey); });
+
 // ---------- Interfaccia
-EXERCISES.forEach((x) => $('exercise').add(new Option(x.name)));
+function showTab(name) {
+  if (name === tab) return;
+  if (name === 'teoria' && running) { stop(); renderScore(); setStatus('Fermato. ' + idleStatus()); }
+  tab = name;
+  ['pratica', 'teoria'].forEach((n) => {
+    $('tab-' + n).hidden = n !== name;
+    $('tabbtn-' + n).setAttribute('aria-selected', String(n === name));
+  });
+  renderKeyboard();
+  saveSettings();
+}
+$('tabbtn-pratica').onclick = () => showTab('pratica');
+$('tabbtn-teoria').onclick = () => showTab('teoria');
+
+function applyChordHl() {
+  document.querySelectorAll('#keyboard .chord').forEach((g) => g.classList.remove('chord'));
+  const info = chordInfoSel(), n = Number($('keys').value), out = T.outOfRange(info.midis, n);
+  info.midis.forEach((m) => document.querySelectorAll(`#keyboard [data-midi="${m}"]`).forEach((g) => g.classList.add('chord')));
+  renderChordStaff(info);
+  $('chordinfo').textContent = `${info.symbol} = ${info.nameIt}: ${info.notes.join(' – ')} (${info.notesIt.join(' – ')})`
+    + (out.length ? `. Con ${n} tasti non arrivi a: ${out.map(T.noteName).join(', ')}` : '');
+}
+function revealChord() {
+  const ms = chordInfoSel().midis, m = ms[Math.floor(ms.length / 2)];
+  const box = $('keyboard'), el = box.querySelector(`g[data-midi="${m}"]`);
+  if (el) revealIn(box, el);
+}
+
+// Pentagramma dell'accordo scelto: le sue note impilate (si suonano insieme) in chiave di basso (mano sinistra, come in «Mouse in the House») o di violino, con la sigla sopra.
+function renderChordStaff(info) {
+  const box = $('chordstaff');
+  box.innerHTML = '';
+  try {
+    const VF = Vex.Flow, W = 230, H = 160, NONE = VF.Barline.type.NONE;
+    const r = new VF.Renderer(box, VF.Renderer.Backends.SVG);
+    r.resize(W, H);
+    const ctx = r.getContext(), st = new VF.Stave(8, 30, W - 16).addClef(chordSel.clef).setEndBarType(NONE);
+    st.setContext(ctx).draw();
+    const keys = info.midis.map((m) => T.noteName(m).replace(/^([A-G])(#?)(\d+)$/, (x, l, a, o) => l.toLowerCase() + a + '/' + o));
+    const note = new VF.StaveNote({ keys, duration: 'w', clef: chordSel.clef });
+    keys.forEach((k, i) => { if (k.includes('#')) note.addModifier(new VF.Accidental('#'), i); });
+    const voice = new VF.Voice({ num_beats: 4, beat_value: 4 }).setStrict(false).addTickables([note]);
+    new VF.Formatter().joinVoices([voice]).format([voice], 100);
+    voice.draw(ctx, st);
+    const svg = box.querySelector('svg'), t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    t.setAttribute('x', (note.getNoteHeadBeginX() + note.getNoteHeadEndX()) / 2); t.setAttribute('y', 26); t.setAttribute('text-anchor', 'middle'); t.setAttribute('font-size', '22'); t.setAttribute('font-weight', '700');
+    t.setAttribute('font-family', 'system-ui, sans-serif'); t.setAttribute('fill', '#15171c'); t.textContent = info.symbol;
+    svg.appendChild(t);
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.removeAttribute('width'); svg.removeAttribute('height'); svg.style.width = '340px'; svg.style.maxWidth = '100%'; svg.style.height = 'auto';
+    svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', `Spartito dell'accordo ${info.symbol}: ${info.notes.join(', ')}`);
+  } catch (e) {
+    console.error('[TEORIA] disegno dello spartito dell\'accordo fallito', e);
+    box.textContent = `Non riesco a disegnare lo spartito dell'accordo (${e.message}).`;
+  }
+}
+function renderChords() {
+  $('chords').innerHTML = T.CHORD_TYPES.map((c) => {
+    const i = chordInfoSel(c.id), steps = c.intervals.slice(1).map((v, k) => v - c.intervals[k]).join(' + ');
+    return `<button type="button" data-id="${c.id}" aria-pressed="${c.id === chordSel.id}"><span class="sym">${i.symbol}</span><span class="nm">${i.nameIt}</span><span class="nt">${i.notes.join(' ')} · ${i.notesIt.join(' ')} · ${steps} semitoni</span></button>`;
+  }).join('');
+  applyChordHl();
+}
+$('chords').onclick = (e) => {
+  const b = e.target.closest('button[data-id]');
+  if (!b) return;
+  chordSel.id = b.dataset.id;
+  renderChords();
+  revealChord();
+};
+for (let pc = 0; pc < 12; pc++) $('chordroot').add(new Option(T.noteName(60 + pc).replace(/\d+$/, '') + ' · ' + T.noteNameIt(60 + pc).replace(/\d+$/, ''), pc));
+$('chordclef').onchange = () => { chordSel.clef = $('chordclef').value; renderChords(); revealChord(); };
+$('chordroot').onchange = () => { chordSel.pc = Number($('chordroot').value); renderChords(); revealChord(); };
+
+// ---------- Teoria: argomenti (menu a sinistra, uno alla volta). Ogni voce ha la sua <section class="topic" data-topic="id"> in tab-teoria.
+const TEORIA = [
+  { group: 'Le note', id: 'note', title: 'Nomi delle note', kb: true },
+  { group: 'Le note', id: 'tastiera', title: 'Tastiera e pentagramma', kb: true },
+  { group: 'Ritmo', id: 'durate', title: 'Durate e pause' },
+  { group: 'Armonia', id: 'accordi', title: 'Accordi', kb: 'keys' },
+];
+let topic = TEORIA[0].id;
+function buildTopics() {
+  const nav = $('topics');
+  [...new Set(TEORIA.map((t) => t.group))].forEach((g) => {
+    const box = document.createElement('div'), lab = document.createElement('span');
+    box.className = 'grp'; lab.className = 'gl'; lab.textContent = g; box.appendChild(lab);
+    TEORIA.filter((t) => t.group === g).forEach((t) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.dataset.id = t.id; b.textContent = t.title;
+      b.onclick = () => showTopic(t.id);
+      box.appendChild(b);
+    });
+    nav.appendChild(box);
+  });
+}
+function showTopic(id) {
+  if (!TEORIA.some((t) => t.id === id)) id = TEORIA[0].id;
+  topic = id;
+  document.querySelectorAll('#tab-teoria section.topic').forEach((el) => { el.hidden = el.dataset.topic !== id; });
+  document.querySelectorAll('#topics button').forEach((b) => b.setAttribute('aria-current', String(b.dataset.id === id)));
+  const kb = TEORIA.find((t) => t.id === id).kb;
+  $('kbblock').hidden = !kb; $('kbstaffcard').hidden = kb === 'keys';
+  renderKeyboard();
+  saveSettings();
+}
+
+// Tabella delle durate: una riga per figura, con nota e pausa disegnate da VexFlow e una barra lunga quanto la durata (su 4 battiti).
+function figure(box, duration, rest) {
+  const VF = Vex.Flow, r = new VF.Renderer(box, VF.Renderer.Backends.SVG);
+  r.resize(96, 64);
+  const ctx = r.getContext(), NONE = VF.Barline.type.NONE;
+  const st = new VF.Stave(0, -30, 96).setBegBarType(NONE).setEndBarType(NONE); // y negativo: lo Stave lascia 40 px sopra il primo rigo, qui servono solo i righi
+  st.setContext(ctx).draw();
+  const note = new VF.StaveNote({ keys: [rest ? 'b/4' : 'e/4'], duration: duration + (rest ? 'r' : ''), clef: 'treble' });
+  const voice = new VF.Voice({ num_beats: 4, beat_value: 4 }).setStrict(false).addTickables([note]);
+  new VF.Formatter().joinVoices([voice]).format([voice], 40);
+  voice.draw(ctx, st);
+  const svg = box.querySelector('svg');
+  svg.setAttribute('viewBox', '0 0 96 64'); svg.removeAttribute('width'); svg.removeAttribute('height'); svg.style.width = '100%';
+  svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', (rest ? 'Pausa di ' : 'Nota: ') + duration);
+}
+function renderDurations() {
+  const box = $('durations'), beatsTxt = { 4: '4 battiti', 2: '2 battiti', 1: '1 battito', 0.5: '½ battito', 0.25: '¼ di battito' };
+  box.innerHTML = '<div class="durrow head"><span>Nota</span><span>Nome</span><span>Durata</span><span class="barcol">Su 4 battiti</span><span>Pausa</span></div>'
+    + T.DURATIONS.map((d) => `<div class="durrow"><div class="fig" data-fig="${d.id}"></div><div class="nm"><b>${d.nameIt}</b><span>${d.nameEn}</span></div><div class="bt">${beatsTxt[d.beats]}</div><div class="dbarbox barcol"><div class="dbar" style="width:${d.beats / 4 * 100}%"></div></div><div class="fig" data-rest="${d.id}"></div></div>`).join('');
+  try {
+    box.querySelectorAll('[data-fig]').forEach((el) => figure(el, el.dataset.fig, false));
+    box.querySelectorAll('[data-rest]').forEach((el) => figure(el, el.dataset.rest, true));
+  } catch (e) {
+    console.error('[TEORIA] disegno delle durate fallito', e);
+    box.insertAdjacentHTML('beforeend', `<p>Non riesco a disegnare le figure (${e.message}). I nomi e le durate qui sopra restano validi.</p>`);
+  }
+}
+
+function renderNames() {
+  const pcs = [0, 2, 4, 5, 7, 9, 11], row = (cls, head, f) => `<tr class="${cls}"><th scope="row">${head}</th>${pcs.map((pc) => '<td>' + f(60 + pc) + '</td>').join('')}</tr>`;
+  $('names').innerHTML = row('letters', 'Lettera', (m) => T.noteName(m).replace(/\d+$/, '')) + row('sil', 'Sillaba', (m) => T.noteNameIt(m).replace(/\d+$/, ''));
+}
+T.groupByCategory(SPARTITI).forEach((g) => {
+  const og = document.createElement('optgroup');
+  og.label = g.category;
+  g.items.forEach((it) => og.appendChild(new Option(it.score.name, it.index)));
+  $('exercise').appendChild(og);
+});
+T.KEYBOARD_SIZES.forEach((n) => $('keys').add(new Option(n + ' tasti', n)));
+$('keys').value = '49';
+$('keys').onchange = renderKeyboard;
+$('guide').onchange = () => { $('guidecard').hidden = !$('guide').checked; renderKeyboard(); };
+document.querySelectorAll('details.sec').forEach((d) => d.addEventListener('toggle', () => { if (d.open) renderKeyboard(); }));
+$('gototeoria').onclick = (e) => { e.preventDefault(); showTab('teoria'); showTopic('tastiera'); $('keyssec').open = true; };
 $('exercise').onchange = loadExercise;
-$('mode').onchange = () => { stop(); renderScore(); };
+$('exercise').addEventListener('change', () => { renderProgress(); renderWeak(); renderRuns(); });
+// Il grafico è disegnato alla larghezza della sezione (testi sempre leggibili): si rifà se la finestra cambia o la sezione si apre.
+let progTimer = 0;
+addEventListener('resize', () => { clearTimeout(progTimer); progTimer = setTimeout(renderProgress, 150); });
+$('progcard').addEventListener('toggle', () => { if ($('progcard').open) renderProgress(); });
+$('metro').onchange = applyMetro;
+$('mode').onchange = () => { stop(); renderScore(); setStatus(idleStatus()); renderWeak(); };
 $('tol').oninput = () => { $('tolv').textContent = $('tol').value; };
-$('start').onclick = () => { start(); log(`Inizia: modalità ${mode}, ${targets.length} note, prima attesa ${T.noteName(targets[0].midi)}`); };
-$('stop').onclick = () => { stop(); renderScore(); setStatus('Fermato.'); };
-loadExercise();
+//TODO: in modalità a tempo l'AudioContext parte solo dopo un gesto; con la sola pianola (nessun clic né tasto PC) `start` ora lo dice in pagina (dopo 1,5 s) invece di partire muto; non provato con la Q49 vera
+addEventListener('pointerdown', () => ensureAudio(), { once: true });
+addEventListener('keydown', () => ensureAudio(), { once: true });
+// Se la prova è stata bloccata perché l'audio non aveva ancora avuto un gesto, il primo clic/tasto la fa ripartire (R e il pulsante Inizia hanno già il loro avvio).
+function resumeBlocked(e) {
+  if (!blockedStart || tab !== 'pratica' || (e.type === 'keydown' && (e.key === 'r' || e.key === 'R' || e.key === 'Escape')) || e.target.closest?.('#go, #stop')) return;
+  ensureAudio();
+  start();
+}
+addEventListener('pointerup', resumeBlocked);
+addEventListener('keydown', resumeBlocked);
+$('stop').onclick = () => { stop(); renderScore(); setStatus('Fermato. ' + idleStatus()); };
+$('go').onclick = start;
+addEventListener('keydown', (e) => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || tab !== 'pratica' || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (e.key === 'r' || e.key === 'R') start();
+  else if (e.key === 'Escape' && running) $('stop').click();
+});
+// ---------- Progressi (record e storico): sempre in localStorage, e sul server (server.py, GET/PUT /api/progress) quando risponde
+// Il server non ha login. Con un altro server (es. python3 -m http.server) o senza rete resta solo la copia nel browser, che alla prima occasione viene unita a quella del server (T.mergeProgress).
+const PROGRESS_KEY = 'pianotrainer.progress', PROGRESS_URL = '/api/progress';
+let progress = T.emptyProgress(), syncChain = Promise.resolve();
+
+function loadLocalProgress() {
+  try { const raw = localStorage.getItem(PROGRESS_KEY); progress = raw ? T.sanitizeProgress(JSON.parse(raw)) : T.emptyProgress(); }
+  catch (e) { progress = T.emptyProgress(); storageProblem('Progressi non letti', e); }
+}
+function saveLocalProgress() {
+  try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress)); } catch (e) { storageProblem('Progressi non salvati nel browser', e); }
+}
+function setSync(kind, why) {
+  const el = $('sync');
+  el.classList.toggle('local', kind !== 'server');
+  el.textContent = kind === 'server' ? 'Progressi: sul server' : kind === 'busy' ? 'Progressi: sincronizzo…' : 'Progressi: solo in questo browser';
+  el.title = why || '';
+}
+// Ai nomi degli spartiti si aggiungono le stelle migliori (★ piene, ☆ vuote); nessuna stella scritta = mai provato.
+function updateScoreLabels() {
+  [...$('exercise').options].forEach((o) => {
+    const n = T.bestStars(progress, SPARTITI[Number(o.value)].name);
+    o.textContent = SPARTITI[Number(o.value)].name + (n === null ? '' : ' ' + '★'.repeat(n) + '☆'.repeat(3 - n));
+  });
+  renderProgress();
+  renderWeak();
+}
+// Sezione «Progressi»: serie di giorni, obiettivo della settimana (su tutto lo storico) e grafico delle ultime prove dello spartito scelto (percentuale per prova, asse x = ordine delle prove).
+const CHART_RUNS = 30;
+function renderProgress() {
+  const name = SPARTITI[Number($('exercise').value)].name, now = new Date(), hist = progress.history;
+  const st = T.streak(hist, now), wk = T.weekGoal(hist, now), series = T.seriesFor(hist, name, CHART_RUNS);
+  const recs = ['wait', 'timed'].map((m) => progress.records[T.recordKey(name, m)]).filter(Boolean);
+  const best = recs.length ? Math.max(...recs.map((r) => r.percent)) : null, total = hist.filter((h) => h.score === name).length;
+  $('stats').innerHTML =
+    `<div class="stat"><div class="k">Serie</div><div class="v">${st} ${st === 1 ? 'giorno' : 'giorni'}</div><div class="s">${st ? 'di fila con almeno una prova' : 'suona oggi per iniziare'}</div></div>` +
+    `<div class="stat"><div class="k">Obiettivo della settimana</div><div class="v">${Math.min(wk.good, wk.target)}/${wk.target}</div><div class="bar"><i style="width:${Math.min(100, Math.round(100 * wk.good / wk.target))}%"></i></div><div class="s">${wk.done ? 'Obiettivo raggiunto!' : `prove da ${wk.minPercent}% in su (${wk.runs} fatte)`}</div></div>` +
+    `<div class="stat"><div class="k">Questo spartito</div><div class="v">${best === null ? '–' : best + '%'}</div><div class="s">${best === null ? 'nessuna prova registrata' : `miglior risultato · ${total} ${total === 1 ? 'prova' : 'prove'}`}</div></div>`;
+  $('chartleg').hidden = !series.length;
+  if (!series.length) { $('chart').innerHTML = '<div class="empty">Dopo la prima prova su questo spartito qui vedi come cambiano i risultati.</div>'; return; }
+  const W = Math.min(700, Math.max(300, $('chart').clientWidth || 640)), H = W < 500 ? 190 : 220, L = 34, R = 12, T0 = 12, B = 26, n = series.length;
+  $('chartleg').style.paddingLeft = (100 * L / W) + '%';
+  const lo = T.chartFloor(series.map((r) => r.percent)), span = 100 - lo;
+  const x = (i) => (n === 1 ? (L + W - R) / 2 : L + (i * (W - L - R)) / (n - 1)), y = (v) => T0 + ((100 - v) * (H - T0 - B)) / span;
+  const fmt = (iso) => new Date(iso).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' });
+  const grid = [lo, ...T.GRADE.STAR_MIN.filter((m) => m > lo), 100].map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#d1d5db" stroke-width="1" ${v > lo && v < 100 ? 'stroke-dasharray="4 4"' : ''}/>${v < 100 ? `<text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>` : ''}`).join('');
+  const line = (mode, dash) => {
+    const pts = series.map((r, i) => [r, i]).filter(([r]) => r.mode === mode);
+    return (pts.length > 1 ? `<polyline fill="none" stroke="var(--ink)" stroke-width="2" ${dash ? 'stroke-dasharray="6 4" opacity=".55"' : ''} points="${pts.map(([r, i]) => x(i) + ',' + y(r.percent)).join(' ')}"/>` : '') +
+      pts.map(([r, i]) => {
+        const tip = `<title>${new Date(r.at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${mode === 'timed' ? 'a tempo' : 'aspetta'}${r.bpm ? ' ' + r.bpm + ' BPM' : ''} · ${r.percent}% · ${r.stars} ${r.stars === 1 ? 'stella' : 'stelle'}</title>`;
+        return mode === 'timed' ? `<circle cx="${x(i)}" cy="${y(r.percent)}" r="5" fill="var(--ink)">${tip}</circle>` : `<rect x="${x(i) - 4.5}" y="${y(r.percent) - 4.5}" width="9" height="9" fill="#fff" stroke="var(--ink)" stroke-width="2">${tip}</rect>`;
+      }).join('');
+  };
+  const last = series[n - 1], top = Math.max(...series.map((r) => r.percent));
+  $('chart').innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ultime ${n} prove di ${name}: dal ${fmt(series[0].at)} al ${fmt(last.at)}, ultimo risultato ${last.percent}%, migliore ${top}%">${grid}${line('wait', true)}${line('timed', false)}` +
+    `<text x="${L}" y="${H - 6}">${fmt(series[0].at)}</text>${n > 1 ? `<text x="${W - R}" y="${H - 6}" text-anchor="end">${fmt(last.at)}</text>` : ''}</svg>`;
+}
+const fetchT = (url, opts, ms = 4000) => {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms);
+  return fetch(url, { ...opts, signal: ac.signal, cache: 'no-store' }).finally(() => clearTimeout(t));
+};
+// Legge il server, unisce con la copia locale e, se serve, riscrive con If-Match; se un altro dispositivo ha scritto nel frattempo (412) rilegge e riprova.
+async function syncOnce() {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const res = await fetchT(PROGRESS_URL);
+    if (!res.ok) throw new Error(res.status === 404 || res.status === 501 ? 'questo server non salva i progressi: avvia python3 server.py' : `il server risponde ${res.status}`);
+    const etag = res.headers.get('ETag'), server = T.sanitizeProgress(await res.json());
+    progress = T.mergeProgress(server, progress); saveLocalProgress(); updateScoreLabels();
+    if (T.sameProgress(server, progress)) return;
+    const put = await fetchT(PROGRESS_URL, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': etag }, body: JSON.stringify(progress) });
+    if (put.ok) return;
+    if (put.status !== 412) throw new Error(`il server risponde ${put.status} alla scrittura`);
+  }
+  throw new Error('il server cambia di continuo: riprovo alla prossima prova');
+}
+function syncProgress() {
+  syncChain = syncChain.then(async () => {
+    setSync('busy');
+    try { await syncOnce(); await syncRuns(); setSync('server'); }
+    catch (e) { setSync('local', e.name === 'AbortError' ? 'il server non risponde' : e.message); }
+  });
+  return syncChain;
+}
+addEventListener('online', syncProgress);
+
+// Registra la prova appena finita e dice com'è andata rispetto al record. Le prove che partono da una battuta successiva alla prima non contano (poche note = percentuali facili).
+//TODO: il record è per spartito e modalità, a qualunque BPM (il BPM è salvato ma non confrontato): una prova a 40 BPM batte un record a 120
+function recordRun(sum, g, at) {
+  if (!sum.total) return '';
+  if (session.fromBeat > 0) return 'Prova parziale (non parte dalla prima battuta): non conta per i record.';
+  const r = T.addRun(progress, { score: ex.name, mode, percent: g.percent, stars: g.stars, bpm: mode === 'timed' ? Math.round(60000 / session.beatMs) : null, at });
+  progress = r.progress;
+  if (r.kind === 'first') return 'Primo risultato su questo spartito!';
+  if (r.kind === 'record') return `Nuovo record! Prima: ${r.previous.percent}%.`;
+  return `Record: ${r.previous.percent}%${r.previous.percent === g.percent ? ' (pari)' : ''}.`;
+}
+
+// ---------- Prove: il dettaglio di ogni prova sta in un archivio a parte (IndexedDB nel browser, data/runs/<id>.json sul server), i progressi restano solo riepiloghi
+//TODO: si salva solo la prova arrivata in fondo: una prova fermata a metà (Ferma, Esc, cambio spartito) non lascia traccia, anche se i suoi tasti e il registro servirebbero per capire cosa è andato storto
+//TODO: tutte le prove stanno in memoria (`runsAll`, con tasti e registro): con migliaia di prove conviene tenere in memoria solo l'elenco e le note, e leggere il resto della prova scelta dall'archivio
+// Se IndexedDB non c'è o è bloccato (es. navigazione privata di alcuni browser) si ripiega su una Map in memoria e la pagina lo dice: le prove valgono finché la pagina resta aperta (con il server vengono comunque inviate).
+const RunDB = (() => {
+  let dbp = null, mem = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    if (!window.indexedDB) return rej(new Error('IndexedDB non disponibile'));
+    const r = indexedDB.open('pianotrainer', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('runs');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+    r.onblocked = () => rej(new Error('IndexedDB bloccato'));
+  }));
+  const wrap = (req) => new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); });
+  async function use(mode, fn) {
+    if (!mem) {
+      try { const db = await open(); return await fn(db.transaction('runs', mode).objectStore('runs')); }
+      catch (e) { console.error('[RUNS] archivio non disponibile, uso la memoria', e); storageProblem('Prove non salvate nel browser', e); mem = new Map(); }
+    }
+    return fn(null);
+  }
+  return {
+    put: (id, run) => use('readwrite', (st) => (st ? new Promise((res, rej) => {
+      const tx = st.transaction;
+      tx.oncomplete = () => res(); tx.onerror = tx.onabort = () => rej(tx.error);
+      st.put(run, id);
+    }) : mem.set(id, run))),
+    del: (id) => use('readwrite', (st) => (st ? new Promise((res, rej) => {
+      const tx = st.transaction;
+      tx.oncomplete = () => res(); tx.onerror = tx.onabort = () => rej(tx.error);
+      st.delete(id);
+    }) : void mem.delete(id))),
+    get: (id) => use('readonly', (st) => (st ? wrap(st.get(id)) : mem.get(id))),
+    ids: () => use('readonly', async (st) => (st ? wrap(st.getAllKeys()) : [...mem.keys()])),
+    all: () => use('readonly', async (st) => {
+      if (!st) return [...mem].map(([id, run]) => ({ id, run }));
+      const [keys, vals] = await Promise.all([wrap(st.getAllKeys()), wrap(st.getAll())]);
+      return keys.map((id, i) => ({ id, run: vals[i] }));
+    }),
+  };
+})();
+
+const RUNS_URL = '/api/runs', RUNS_PAGE = 10;
+let runsAll = [], runsSel = null, runsPage = 0, runsAsk = null, runsFocus = null, runsBusy = false;
+const badRuns = new Set();
+
+// Allinea l'archivio col server: invia le prove che il server non ha, scarica quelle che mancano qui (una prova non cambia mai: stesso id = stessa prova).
+// Le prove cancellate (lapidi: progress.deleted qui, `deleted` sul server) non si inviano né si scaricano: si toglie la copia dove c'è ancora, e la lapide si porta dove manca.
+async function syncRuns() {
+  const res = await fetchT(RUNS_URL);
+  if (!res.ok) throw new Error(res.status === 404 || res.status === 501 ? 'questo server non salva le prove: avvia python3 server.py' : `il server risponde ${res.status} sulle prove`);
+  const body = await res.json(), remote = new Set(body.ids || []), gone = new Set(body.deleted || []), local = new Set(await RunDB.ids());
+  const mine = new Set(progress.deleted), learned = [...gone].filter((id) => !mine.has(id));
+  if (learned.length) { progress = learned.reduce((p, id) => T.removeRun(p, id), progress); saveLocalProgress(); updateScoreLabels(); }
+  const dead = new Set([...gone, ...progress.deleted]);
+  let changed = false;
+  for (const id of dead) {
+    if (local.has(id)) { await RunDB.del(id); local.delete(id); changed = true; }
+    if (gone.has(id)) continue;
+    const del = await fetchT(`${RUNS_URL}/${id}`, { method: 'DELETE' }, 8000);
+    if (!del.ok) throw new Error(`il server risponde ${del.status} alla cancellazione di una prova`);
+  }
+  for (const id of local) {
+    if (remote.has(id)) continue;
+    const put = await fetchT(`${RUNS_URL}/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(await RunDB.get(id)) }, 8000);
+    if (!put.ok && put.status !== 410) throw new Error(`il server risponde ${put.status} alla scrittura di una prova`);
+  }
+  for (const id of remote) {
+    if (local.has(id) || dead.has(id) || badRuns.has(id)) continue;
+    const r = await fetchT(`${RUNS_URL}/${id}`, {}, 8000);
+    if (!r.ok) throw new Error(`il server risponde ${r.status} alla lettura di una prova`);
+    const run = T.cleanRunDetail(await r.json());
+    if (!run || T.runId(run) !== id) { badRuns.add(id); console.warn('[RUNS] prova del server non valida, ignorata', id); continue; }
+    await RunDB.put(id, run); changed = true;
+  }
+  if (changed) await loadRuns();
+}
+
+async function loadRuns() {
+  try { runsAll = (await RunDB.all()).filter((x) => x.run).sort((a, b) => (a.run.at < b.run.at ? 1 : a.run.at > b.run.at ? -1 : 0)); }
+  catch (e) { console.error('[RUNS] lettura fallita', e); runsAll = []; storageProblem('Prove non lette', e); }
+  renderRuns(); renderWeak();
+}
+
+// Registra il dettaglio della prova appena finita (la parte prima del primo await legge la sessione, che il resto della pagina può cambiare subito).
+async function saveRun(g, at) {
+  const base = mode === 'timed' ? session.goMs : runT0, r1 = (v) => Math.round(v * 10) / 10;
+  const run = T.cleanRunDetail({
+    score: ex.name, mode, percent: g.percent, stars: g.stars, bpm: mode === 'timed' ? Math.round(60000 / session.beatMs) : null, at,
+    fromBeat: session.fromBeat, beatsPerBar: ex.beatsPerBar,
+    settings: { tolMs: Number($('tol').value), calibMs: Number($('calib').value), outLatMs: runOutLat === null ? undefined : r1(runOutLat), countBeats: Math.floor(Number($('countn').value)) || 4, metro: $('metro').checked, sound: $('sound').checked },
+    notes: T.runNotes(session),
+    events: runEvents.map((e) => ({ ...e, t: r1(e.t - base), offsetMs: e.offsetMs === undefined ? undefined : r1(e.offsetMs) })),
+    log: runLog.slice(),
+  });
+  if (!run) { console.error('[RUNS] dettaglio non valido, prova non salvata'); log('Dettaglio della prova non salvato (dati non validi)'); return; }
+  const id = T.runId(run);
+  try { await RunDB.put(id, run); }
+  catch (e) { console.error('[RUNS] scrittura fallita', e); log('Dettaglio della prova non salvato: ' + e.message); }
+  await loadRuns();
+  renderRuns(id);
+  syncProgress();
+}
+
+const STATUS_IT = { ok: 'a tempo', early: 'presto', late: 'tardi', short: 'rilasciata troppo presto', missed: 'mancata', pending: 'non suonata' };
+const EVENT_IT = { ok: 'a tempo', early: 'presto', late: 'tardi', wrong: 'sbagliata', partial: 'accordo incompleto', extra: 'in più', ignored: 'ignorata (prima del «Via!»)', restart: 'tasto di ripartenza (non conta)', start: 'avvio della prova', short: 'rilasciata troppo presto', released: 'rilasciata' };
+const stClass = (t) => ({ ok: 'st-ok', early: 'st-early', late: 'st-late', missed: 'st-bad', short: 'st-bad', wrong: 'st-bad' })[t] || '';
+const msText = (v) => (v === null || v === undefined ? '–' : `${v > 0 ? '+' : ''}${v} ms`);
+const stars = (n) => '★'.repeat(n) + '☆'.repeat(3 - n);
+const when = (iso) => new Date(iso).toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short' });
+function cell(tr, text, cls, tag = 'td') { const c = document.createElement(tag); c.textContent = text; if (cls) c.className = cls; tr.appendChild(c); return c; }
+function makeTable(heads, rows) {
+  const t = document.createElement('table'); t.className = 'lr';
+  const hr = document.createElement('tr'); heads.forEach((h) => cell(hr, h, '', 'th'));
+  const th = document.createElement('thead'); th.appendChild(hr); t.appendChild(th);
+  const tb = document.createElement('tbody');
+  rows.forEach((cells) => { const tr = document.createElement('tr'); cells.forEach(([text, cls]) => cell(tr, text, cls)); tb.appendChild(tr); });
+  t.appendChild(tb);
+  return t;
+}
+
+// Elimina una prova ovunque: dettaglio nel browser, storico/record/lapide nei progressi (T.removeRun) e, se il server risponde, sul server (la lapide parte con syncProgress; offline resta in progress.deleted e parte alla prossima sincronizzazione).
+//TODO: la cancellazione non si può annullare e non c'è un modo per eliminare più prove insieme
+async function deleteRun(id) {
+  if (runsBusy) return;
+  runsBusy = true; runsAsk = null;
+  const msg = $('runsmsg'); msg.textContent = '';
+  try {
+    await RunDB.del(id);
+    progress = T.removeRun(progress, id); saveLocalProgress();
+    if (runsSel === id) runsSel = null;
+    await loadRuns();
+    updateScoreLabels();
+    msg.textContent = 'Prova eliminata.';
+    runsFocus = { id: runsSel, what: 'row' };
+  } catch (e) {
+    console.error('[RUNS] cancellazione fallita', e);
+    msg.textContent = 'Prova non eliminata: ' + e.message;
+  } finally { runsBusy = false; renderRuns(); }
+  syncProgress();
+}
+
+// Elenco paginato (10 per pagina, dalla più recente). selectId = prova da mostrare (e da portare in vista); senza, resta la scelta o la più recente. Tutti i testi entrano con textContent: i dati vengono dal server o dal browser e non sono fidati.
+function renderRuns(selectId) {
+  $('runscard').hidden = !runsAll.length;
+  if (!runsAll.length) return;
+  const name = SPARTITI[Number($('exercise').value)].name;
+  const list = $('runsfilter').value === 'this' ? runsAll.filter((x) => x.run.score === name) : runsAll;
+  const pages = Math.max(1, Math.ceil(list.length / RUNS_PAGE));
+  if (selectId) { runsSel = selectId; const i = list.findIndex((x) => x.id === selectId); if (i >= 0) runsPage = Math.floor(i / RUNS_PAGE); }
+  if (!list.some((x) => x.id === runsSel)) runsSel = list.length ? list[0].id : null;
+  runsPage = Math.min(Math.max(0, runsPage), pages - 1);
+  $('runscount').textContent = `${list.length} ${list.length === 1 ? 'prova' : 'prove'}`;
+  const box = $('runslist'); box.innerHTML = '';
+  if (!list.some((x) => x.id === runsAsk)) runsAsk = null;
+  const t = makeTable(['Data', 'Spartito', 'Modalità', 'Risultato', ''], list.slice(runsPage * RUNS_PAGE, (runsPage + 1) * RUNS_PAGE).map(({ id, run }) => [
+    [when(run.at)], [run.score], [(run.mode === 'timed' ? 'a tempo' + (run.bpm ? ' ' + run.bpm : '') : 'aspetta') + (run.fromBeat > 0 ? ' (parziale)' : '')], [`${stars(run.stars)} ${run.percent}%`], ['', 'act'],
+  ]));
+  t.tHead.rows[0].cells[4].setAttribute('aria-label', 'Azioni');
+  let focusEl = null;
+  [...t.tBodies[0].rows].forEach((tr, k) => {
+    const { id, run } = list[runsPage * RUNS_PAGE + k];
+    tr.className = 'pick' + (id === runsSel ? ' sel' : '');
+    tr.tabIndex = 0; tr.setAttribute('aria-current', String(id === runsSel));
+    const pick = () => { runsSel = id; renderRuns(); };
+    tr.onclick = pick;
+    tr.onkeydown = (e) => { if (e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(); } };
+    if (runsFocus && runsFocus.id === id && runsFocus.what === 'row') focusEl = tr;
+    const what = `la prova del ${when(run.at)} (${run.score})`, act = tr.cells[4];
+    const btn = (label, cls, label2, fn) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'rowbtn' + (cls ? ' ' + cls : ''); b.textContent = label; b.setAttribute('aria-label', label2);
+      b.disabled = runsBusy; b.onclick = (e) => { e.stopPropagation(); fn(); }; act.appendChild(b); return b;
+    };
+    if (id === runsAsk) {
+      btn('Sì, elimina', 'sure', `Conferma: elimina ${what}`, () => deleteRun(id));
+      const no = btn('Annulla', '', `Annulla: tieni ${what}`, () => { runsAsk = null; runsFocus = { id, what: 'del' }; renderRuns(); });
+      if (runsFocus && runsFocus.id === id && runsFocus.what === 'no') focusEl = no;
+    } else {
+      const del = btn('Elimina', '', `Elimina ${what}`, () => { runsAsk = id; runsFocus = { id, what: 'no' }; renderRuns(); });
+      if (runsFocus && runsFocus.id === id && runsFocus.what === 'del') focusEl = del;
+    }
+  });
+  box.appendChild(t);
+  if (focusEl) focusEl.focus();
+  runsFocus = null;
+  const pg = $('runspager'); pg.innerHTML = '';
+  pg.hidden = pages < 2;
+  const btn = (label, delta, disabled) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'pgbtn'; b.textContent = label; b.disabled = disabled; b.onclick = () => { runsPage += delta; renderRuns(); }; return b; };
+  const info = document.createElement('span'); info.textContent = `Pagina ${runsPage + 1} di ${pages}`;
+  pg.append(btn('‹ Più recenti', -1, runsPage === 0), info, btn('Più vecchie ›', 1, runsPage >= pages - 1));
+  const cur = list.find((x) => x.id === runsSel);
+  showRun(cur ? cur.run : null);
+}
+
+// Il dettaglio di una prova: riepilogo, impostazioni, una riga per nota e tutti i tasti premuti.
+function showRun(L) {
+  $('lastdetail').hidden = !L;
+  if (!L) return;
+  const timed = L.mode === 'timed', st = L.settings || {};
+  $('lastinfo').textContent = `${when(L.at)} · ${L.score} · ${timed ? 'a tempo' + (L.bpm ? ' ' + L.bpm + ' BPM' : '') : 'aspetta'}${L.fromBeat > 0 ? ' · dalla battuta ' + (Math.floor(L.fromBeat / L.beatsPerBar) + 1) : ''}`;
+  $('lastinfo').className = 'lastmeta';
+  showResult({ percent: L.percent, stars: L.stars }, '', L.mode, $('lastresult'));
+  const sum = T.summary({ results: L.notes });
+  const bits = [];
+  if (timed && st.tolMs !== undefined) bits.push(`tolleranza ±${st.tolMs} ms`);
+  if (timed && st.calibMs !== undefined) bits.push(`calibrazione ${st.calibMs} ms`);
+  if (timed && st.outLatMs !== undefined) bits.push(`latenza di uscita ${st.outLatMs} ms`);
+  if (timed && st.countBeats !== undefined) bits.push(`conta ${st.countBeats}`);
+  if (st.metro !== undefined) bits.push(`metronomo ${st.metro ? 'sì' : 'no'}`);
+  if (st.sound !== undefined) bits.push(`suono nel browser ${st.sound ? 'sì' : 'no'}`);
+  $('lastsum').textContent = summaryText(sum, L.mode) + (bits.length ? ' Impostazioni: ' + bits.join(', ') + '.' : '');
+  const pos = (n) => { const bar = Math.floor(n.beat / L.beatsPerBar); return `${bar + 1} · ${+(n.beat - bar * L.beatsPerBar + 1).toFixed(2)}`; };
+  const names = (ms) => ms.map(T.noteName).join(', ');
+  const nbox = $('lastnotes'); nbox.innerHTML = '';
+  nbox.appendChild(makeTable(['N.', 'Battuta · battito', 'Nota', 'Esito', 'Scarto', 'Sbagliate'], L.notes.map((n) => [
+    [String(n.i + 1), 'num'], [pos(n)], [T.labelOf(n.midis)], [STATUS_IT[n.status], stClass(n.status)], [msText(n.offsetMs), 'num'], [n.wrong.length ? names(n.wrong) : '–', n.wrong.length ? 'st-bad' : ''],
+  ])));
+  const evs = L.events || [];
+  $('lastevents').hidden = !evs.length;
+  $('lastevents').querySelector('summary').textContent = `Tasti premuti (${evs.length}): tempo in ms ${timed ? 'dal «Via!», negativo durante la conta' : 'dalla partenza'}`;
+  const ebox = $('lasteventsbody'); ebox.innerHTML = '';
+  ebox.appendChild(makeTable(['Tempo', '', 'Nota', 'Da', 'Esito', 'Per la nota', 'Scarto'], evs.map((e) => {
+    const n = e.index === undefined ? null : L.notes.find((x) => x.i === e.index);
+    return [[`${e.t} ms`, 'num'], [e.kind === 'on' ? '↓' : '↑'], [`${T.noteName(e.midi)} (${e.midi})`], [e.src === 'MIDI' ? 'pianola' : 'tastiera PC'], [EVENT_IT[e.type] || e.type, stClass(e.type)], [n ? `${n.i + 1}. ${T.labelOf(n.midis)}` : '–'], [msText(e.offsetMs), 'num']];
+  })));
+}
+
+// All'apertura il registro in pagina riparte vuoto: ci si rimettono le righe dell'ultima prova (sotto quelle nuove, con un'intestazione), così si vede anche cosa è successo prima.
+function restoreLog() {
+  const L = runsAll.length ? runsAll[0].run : null;
+  if (!L || !L.log.length) return;
+  const box = $('log');
+  box.appendChild(document.createTextNode(`--- registro dell'ultima prova (${when(L.at)}) ---\n`));
+  L.log.slice().reverse().forEach((line) => box.appendChild(document.createTextNode(line + '\n')));
+}
+
+// «Dove sbagli di più»: statistiche per nota su tutte le prove con dettaglio dello spartito scelto, nella modalità scelta (T.noteStats).
+//TODO: le prove sono unite a qualunque BPM e a qualunque versione dello spartito (le note si riconoscono da battito e altezze): un errore a 40 BPM pesa come uno a 120
+const KIND_IT = { missed: 'note mancate', late: 'note in ritardo', early: 'note in anticipo', short: 'note lasciate troppo presto', wrong: 'tasti sbagliati' };
+const TREND_IT = { better: ['↘ meglio', 'st-ok'], worse: ['↗ peggio', 'st-bad'], same: ['→ uguale', ''] };
+function renderWeak() {
+  const box = $('weak'); box.innerHTML = '';
+  const name = SPARTITI[Number($('exercise').value)].name, m = $('mode').value;
+  const mt = m === 'timed' ? 'a tempo' : 'aspetta';
+  const p = (text, cls) => { const e = document.createElement('p'); e.textContent = text; e.className = cls || 'weakline'; box.appendChild(e); return e; };
+  p('Dove sbagli di più', 'weaktitle');
+  const st = T.noteStats(runsAll.map((x) => x.run), name, m);
+  if (!st.runs) { p(`Nessuna prova «${mt}» con dettaglio su questo spartito: dopo la prossima qui vedi le note su cui sbagli, l'errore più comune e come cambia nel tempo.`); return; }
+  const totalErr = Object.values(st.kinds).reduce((a, b) => a + b, 0);
+  p(`Calcolato su ${st.runs} ${st.runs === 1 ? 'prova' : 'prove'} «${mt}» di questo spartito.`, 'weakline lastmeta');
+  if (!totalErr) { p('Nessun errore: continua così!'); return; }
+  p(`L'errore più comune: ${KIND_IT[st.common]} (${st.kinds[st.common]} su ${totalErr} errori).`);
+  if (st.pairs.length) p('Scambi più frequenti: ' + st.pairs.slice(0, 3).map((x) => `${T.noteName(x.played)} al posto di ${T.noteName(x.expected)} (×${x.count})`).join(', ') + '.');
+  const hard = st.bars.filter((b) => b.errors > 0).slice(0, 3);
+  if (hard.length) p('Battute più difficili: ' + hard.map((b) => `${b.bar} (${Math.round(100 * b.rate)}% di errori)`).join(', ') + '.');
+  const bpb = (runsAll.find((x) => x.run.score === name) || { run: { beatsPerBar: 4 } }).run.beatsPerBar;
+  const names = (ms) => ms.map(T.noteName).join(', ');
+  const rows = st.notes.filter((n) => n.errors > 0).slice(0, 8).map((n) => {
+    const what = [];
+    if (n.counts.late) what.push(`tardi ×${n.counts.late}`);
+    if (n.counts.early) what.push(`presto ×${n.counts.early}`);
+    if (n.counts.missed) what.push(`mancata ×${n.counts.missed}`);
+    if (n.counts.short) what.push(`rilasciata presto ×${n.counts.short}`);
+    if (n.wrong) what.push('suonate: ' + n.confusions.slice(0, 3).map((c) => `${T.noteName(c.midi)} ×${c.count}`).join(', '));
+    const bar = Math.floor(n.beat / bpb), tr = n.trend ? TREND_IT[n.trend] : ['–', ''];
+    return [[`${bar + 1} · ${+(n.beat - bar * bpb + 1).toFixed(2)}`], [names(n.midis)], [`${n.errors}/${n.runs} (${Math.round(100 * n.rate)}%)`, 'num'], [what.join('; ')], [m === 'timed' ? msText(n.meanOffsetMs === null ? null : Math.round(n.meanOffsetMs)) : '–', 'num'], tr];
+  });
+  const wrap = document.createElement('div'); wrap.className = 'tablewrap';
+  wrap.appendChild(makeTable(['Battuta · battito', 'Nota', 'Errori', 'Cosa succede', 'Scarto medio', 'Andamento'], rows));
+  box.appendChild(wrap);
+  p('Andamento: ultime 5 prove contro le precedenti (servono almeno 3 e 3). Scarto medio: positivo = in ritardo.', 'weakline lastmeta');
+}
+$('runsfilter').onchange = () => { runsPage = 0; renderRuns(); };
+
+// ---------- Impostazioni salvate nel browser (localStorage: restano al ricaricamento, non partono verso nessun server)
+const STORAGE_KEY = 'pianotrainer.settings';
+let restoring = false;
+const sections = () => document.querySelectorAll('details.sec, details.logbox');
+const sectionName = (d) => (d.querySelector('summary h2') || d.querySelector('summary')).textContent.trim();
+function storageProblem(what, e) {
+  $('savewarn').textContent = `${what}: il browser non permette di usare la memoria locale (${e.message}). Le impostazioni valgono solo finché la pagina resta aperta.`;
+  $('savewarn').hidden = false;
+}
+function saveSettings() {
+  if (restoring) return;
+  const open = {};
+  sections().forEach((d) => { open[sectionName(d)] = d.open; });
+  const data = { exercise: SPARTITI[Number($('exercise').value)].name, mode: $('mode').value, bpm: Number($('bpm').value), tol: Number($('tol').value), calib: Number($('calib').value), count: Number($('countn').value),
+    metro: $('metro').checked, sound: $('sound').checked, guide: $('guide').checked, keys: Number($('keys').value), tab, topic, open };
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) { storageProblem('Impostazioni non salvate', e); }
+}
+function restoreSettings() {
+  let raw = null;
+  try { raw = localStorage.getItem(STORAGE_KEY); } catch (e) { storageProblem('Impostazioni non ripristinate', e); }
+  const c = T.sanitizeSettings(raw);
+  restoring = true;
+  const i = SPARTITI.findIndex((x) => x.name === c.exercise);
+  if (i >= 0) $('exercise').value = String(i);
+  if (c.mode) $('mode').value = c.mode;
+  if (c.tol !== undefined) { $('tol').value = c.tol; $('tolv').textContent = c.tol; }
+  if (c.calib !== undefined) $('calib').value = c.calib;
+  if (c.count !== undefined) $('countn').value = c.count;
+  ['metro', 'sound', 'guide'].forEach((k) => { if (c[k] !== undefined) $(k).checked = c[k]; });
+  if (c.keys) $('keys').value = String(c.keys);
+  $('guidecard').hidden = !$('guide').checked;
+  if (c.open) sections().forEach((d) => { const k = sectionName(d); if (k in c.open) d.open = c.open[k]; });
+  restoring = false;
+  return c;
+}
+renderNames();
+renderChords();
+buildTopics();
+renderDurations();
+const saved = restoreSettings();
+loadLocalProgress(); updateScoreLabels(); loadRuns().then(restoreLog).then(syncProgress);
+loadExercise().then(() => {
+  if (saved.bpm !== undefined) $('bpm').value = saved.bpm;
+  showTopic(saved.topic);
+  if (saved.tab) showTab(saved.tab);
+});
+addEventListener('input', saveSettings);
+addEventListener('change', saveSettings);
+sections().forEach((d) => d.addEventListener('toggle', saveSettings));
 initMidi();
 </script>
 </body>
