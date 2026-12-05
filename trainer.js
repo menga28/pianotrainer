@@ -624,6 +624,13 @@
     return `${Date.parse(run.at)}-${run.mode}-${h.toString(16).padStart(8, '0')}`;
   }
 
+  // Riepilogo di una prova per l'elenco e le statistiche, senza tasti, registro e impostazioni (che pesano molto di più): la prova validata e il suo id. null se la prova non è valida.
+  function runDigest(run) {
+    const l = cleanRunDetail(run);
+    if (!l) return null;
+    return { id: runId(l), score: l.score, mode: l.mode, percent: l.percent, stars: l.stars, bpm: l.bpm, at: l.at, fromBeat: l.fromBeat, beatsPerBar: l.beatsPerBar, notes: l.notes };
+  }
+
   // Le note giocate di una sessione, per salvarle in progress.last (le saltate, prima di fromBeat, non ci sono; i = indice vero del bersaglio).
   function runNotes(session) {
     const out = [];
@@ -705,18 +712,24 @@
   // Totali: kinds (missed, late, early, short, wrong = tasti sbagliati), common = il tipo più frequente (a pari merito l'ordine di ERROR_KINDS), pairs = scambi nota attesa → suonata (solo note singole), bars = battute dalla più sbagliata.
   const ERROR_KINDS = ['missed', 'late', 'early', 'short', 'wrong'];
   const RECENT_RUNS = 5, TREND_MIN = 3, TREND_DELTA = 0.2;
-  function noteStats(runs, score, mode) {
-    const sel = runs.filter((r) => r && r.score === score && (!mode || r.mode === mode) && Array.isArray(r.notes)).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  // Lo stesso calcolo una prova alla volta: add(prova) in ordine di data (dalla più vecchia), result() quando si vuole (anche tra un add e l'altro). Non tiene le prove: per nota solo contatori e le ultime RECENT_RUNS prove,
+  // così con migliaia di prove la memoria resta quella delle note. Le prove di altri spartiti o modalità e quelle senza note sono ignorate.
+  function noteStatsAcc(score, mode) {
+    let nRuns = 0;
     const kinds = { missed: 0, late: 0, early: 0, short: 0, wrong: 0 };
     const byKey = new Map(), pairs = new Map(), bars = new Map();
-    for (const run of sel) {
+    function add(run) {
+      if (!run || run.score !== score || (mode && run.mode !== mode) || !Array.isArray(run.notes)) return;
+      nRuns++;
       for (const n of run.notes) {
         if (n.status === 'pending') continue;
         const key = `${n.beat}|${n.midis.join('+')}`;
         let a = byKey.get(key);
-        if (!a) byKey.set(key, a = { key, beat: n.beat, midis: n.midis.slice(), runs: 0, errors: 0, counts: { ok: 0, early: 0, late: 0, short: 0, missed: 0 }, wrong: 0, offSum: 0, offN: 0, conf: new Map(), hist: [] });
+        if (!a) byKey.set(key, a = { key, beat: n.beat, midis: n.midis.slice(), runs: 0, errors: 0, counts: { ok: 0, early: 0, late: 0, short: 0, missed: 0 }, wrong: 0, offSum: 0, offN: 0, conf: new Map(), recent: [], beforeSum: 0, beforeN: 0 });
         const bad = n.status !== 'ok' || n.wrong.length > 0;
-        a.runs++; a.errors += bad ? 1 : 0; a.counts[n.status]++; a.wrong += n.wrong.length; a.hist.push(bad ? 1 : 0);
+        a.runs++; a.errors += bad ? 1 : 0; a.counts[n.status]++; a.wrong += n.wrong.length;
+        a.recent.push(bad ? 1 : 0);
+        if (a.recent.length > RECENT_RUNS) { a.beforeSum += a.recent.shift(); a.beforeN++; }
         if (n.offsetMs !== null) { a.offSum += n.offsetMs; a.offN++; }
         if (n.status !== 'ok') kinds[n.status]++;
         kinds.wrong += n.wrong.length;
@@ -730,26 +743,34 @@
         bars.set(bar, b);
       }
     }
-    const mean = (xs) => xs.reduce((x, y) => x + y, 0) / xs.length;
-    const notes = [...byKey.values()].map((a) => {
-      const recent = a.hist.slice(-RECENT_RUNS), before = a.hist.slice(0, -RECENT_RUNS);
-      let trend = null;
-      if (recent.length >= TREND_MIN && before.length >= TREND_MIN) {
-        const d = mean(recent) - mean(before);
-        trend = d <= -TREND_DELTA ? 'better' : d >= TREND_DELTA ? 'worse' : 'same';
-      }
+    function result() {
+      const mean = (xs) => xs.reduce((x, y) => x + y, 0) / xs.length;
+      const notes = [...byKey.values()].map((a) => {
+        let trend = null;
+        if (a.recent.length >= TREND_MIN && a.beforeN >= TREND_MIN) {
+          const d = mean(a.recent) - a.beforeSum / a.beforeN;
+          trend = d <= -TREND_DELTA ? 'better' : d >= TREND_DELTA ? 'worse' : 'same';
+        }
+        return {
+          key: a.key, beat: a.beat, midis: a.midis.slice(), runs: a.runs, errors: a.errors, rate: a.errors / a.runs, counts: { ...a.counts }, wrong: a.wrong,
+          meanOffsetMs: a.offN ? a.offSum / a.offN : null,
+          confusions: [...a.conf].map(([midi, count]) => ({ midi, count })).sort((x, y) => y.count - x.count || x.midi - y.midi), trend,
+        };
+      }).sort((x, y) => y.rate - x.rate || y.errors - x.errors || x.beat - y.beat);
+      const top = ERROR_KINDS.reduce((best, k) => (kinds[k] > (best ? kinds[best] : 0) ? k : best), null);
       return {
-        key: a.key, beat: a.beat, midis: a.midis, runs: a.runs, errors: a.errors, rate: a.errors / a.runs, counts: a.counts, wrong: a.wrong,
-        meanOffsetMs: a.offN ? a.offSum / a.offN : null,
-        confusions: [...a.conf].map(([midi, count]) => ({ midi, count })).sort((x, y) => y.count - x.count || x.midi - y.midi), trend,
+        runs: nRuns, notes, kinds: { ...kinds }, common: top,
+        pairs: [...pairs].map(([k, count]) => { const [e, p] = k.split('>').map(Number); return { expected: e, played: p, count }; }).sort((x, y) => y.count - x.count || x.expected - y.expected || x.played - y.played),
+        bars: [...bars.values()].map((b) => ({ ...b, rate: b.errors / b.attempts })).sort((x, y) => y.rate - x.rate || x.bar - y.bar),
       };
-    }).sort((x, y) => y.rate - x.rate || y.errors - x.errors || x.beat - y.beat);
-    const top = ERROR_KINDS.reduce((best, k) => (kinds[k] > (best ? kinds[best] : 0) ? k : best), null);
-    return {
-      runs: sel.length, notes, kinds, common: top,
-      pairs: [...pairs].map(([k, count]) => { const [e, p] = k.split('>').map(Number); return { expected: e, played: p, count }; }).sort((x, y) => y.count - x.count || x.expected - y.expected || x.played - y.played),
-      bars: [...bars.values()].map((b) => ({ ...b, rate: b.errors / b.attempts })).sort((x, y) => y.rate - x.rate || x.bar - y.bar),
-    };
+    }
+    return { add, result };
+  }
+
+  function noteStats(runs, score, mode) {
+    const acc = noteStatsAcc(score, mode);
+    runs.filter((r) => r && r.score === score && (!mode || r.mode === mode) && Array.isArray(r.notes)).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).forEach(acc.add);
+    return acc.result();
   }
 
   // Massimo di stelle di uno spartito tra le modalità; null se non l'hai mai provato.
@@ -824,7 +845,7 @@
     return out;
   }
 
-  const api = { DURATIONS, SCORE_CATEGORIES, groupByCategory, noteName, noteNameIt, parseToken, parseExercise, targetsOf, buildTargets, targetsFromSteps, CHORD_TYPES, chordSymbol, chordMidis, chordInfo, labelOf, focusOf, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, DELETED_MAX, RUN_MAX, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, dayKey, seriesFor, chartFloor, streak, weekStart, weekGoal, startsOn, firstGroup, beatOfBar, countdownAt, countInCue, barAt, beatAt, beatInBar, playheadAt, bridgeAnchors, KEYBOARD_SIZES, keyboardLayout, keyPosition, RESTART_WINDOW_MS, restartKeys, restartAvailable, RestartGesture, outOfRange, keyGuide, sanitizeSettings };
+  const api = { DURATIONS, SCORE_CATEGORIES, groupByCategory, noteName, noteNameIt, parseToken, parseExercise, targetsOf, buildTargets, targetsFromSteps, CHORD_TYPES, chordSymbol, chordMidis, chordInfo, labelOf, focusOf, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, DELETED_MAX, RUN_MAX, runNotes, runId, cleanRunDetail, runDigest, noteStats, noteStatsAcc, bestStars, WEEK_GOAL, dayKey, seriesFor, chartFloor, streak, weekStart, weekGoal, startsOn, firstGroup, beatOfBar, countdownAt, countInCue, barAt, beatAt, beatInBar, playheadAt, bridgeAnchors, KEYBOARD_SIZES, keyboardLayout, keyPosition, RESTART_WINDOW_MS, restartKeys, restartAvailable, RestartGesture, outOfRange, keyGuide, sanitizeSettings };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Trainer = api;
 })(typeof window !== 'undefined' ? window : globalThis);
