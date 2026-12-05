@@ -353,6 +353,15 @@ class Handler(SimpleHTTPRequestHandler):
         if self.command != 'HEAD':
             self.wfile.write(body)
 
+    def end_headers(self):
+        # File statici: il browser li riconvalida a ogni ricarico (304 se non cambiati), così dopo un aggiornamento non resta la pagina vecchia.
+        if not self._is_api() and 'Cache-Control' not in self._headers_buffer_names():
+            self.send_header('Cache-Control', 'no-cache')
+        super().end_headers()
+
+    def _headers_buffer_names(self):
+        return [l.split(b':', 1)[0].decode() for l in getattr(self, '_headers_buffer', []) if b':' in l]
+
     def _json(self, status, obj, etag=None):
         return self._send(status, json.dumps(obj, ensure_ascii=False).encode(), etag)
 

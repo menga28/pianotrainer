@@ -158,6 +158,10 @@ class ServerTest(Base):
         self.assertIn(b'Pianotrainer', body)
         self.assertEqual(self.req('GET', '/trainer.js')[0], 200)
 
+    def test_file_statici_si_riconvalidano_a_ogni_ricarico(self):
+        for path in ['/index.html', '/trainer.js']:
+            self.assertEqual(self.req('GET', path)[2].get('Cache-Control'), 'no-cache', path)
+
     def test_file_riservati_non_serviti(self):
         for path in ['/server.py', '/test_server.py', '/.git/config', '/data/progress.json', '/data/pianotrainer.db', '/%2egit/config', '/spartiti/../server.py', '/pianotrainer.db', '/pianotrainer.db-wal']:
             self.assertEqual(self.req('GET', path)[0], 404, path)
