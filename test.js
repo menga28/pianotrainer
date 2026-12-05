@@ -1708,4 +1708,351 @@ const at = (i) => 10000 + targets[i].beat * 1000;
   assert.strictEqual(T.audibleMs(1, {}), null);
 }
 
+// ===== Teoria (scale, intervalli, tonalità, tempo): inizio =====
+// Scale, intervalli, tonalità: ortografia con una lettera per grado; le asserzioni sono proprietà calcolate (non tabelle copiate).
+{
+  const LET = 'CDEFGAB', NAT = [0, 2, 4, 5, 7, 9, 11];
+  const accStr = (a) => (a > 0 ? '#'.repeat(a) : 'b'.repeat(-a));
+  const mod12 = (x) => ((x % 12) + 12) % 12;
+  const pcOfName = (n) => { const m = /^([A-G])(#*)(b*)/.exec(n); return mod12(NAT[LET.indexOf(m[1])] + m[2].length - m[3].length); };
+  const TONICS = []; for (const l of LET) for (const a of [-1, 0, 1]) TONICS.push(l + accStr(a));
+  const COMMON = ['C', 'G', 'D', 'A', 'E', 'B', 'F#', 'F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb'];
+
+  // parseSpelled / spellName / sillabe / simboli
+  {
+    const p = T.parseSpelled('Bb3');
+    assert.deepStrictEqual([p.letter, p.acc, p.pc, p.octave, p.midi], ['B', -1, 10, 3, 58]);
+    const q = T.parseSpelled('F##4');
+    assert.deepStrictEqual([q.letter, q.acc, q.pc, q.midi], ['F', 2, 7, 67]);
+    assert.strictEqual(T.parseSpelled('C').octave, null);
+    assert.strictEqual(T.parseSpelled('C').midi, null);
+    ['H4', 'C#b4', 'c4', '', 'C###4', 'Bbbb2'].forEach((x) => assert.throws(() => T.parseSpelled(x), x));
+    for (const l of LET) for (const a of [-2, -1, 0, 1, 2]) for (let o = 1; o <= 7; o++) {
+      const name = l + accStr(a) + o, pp = T.parseSpelled(name);
+      assert.strictEqual(pp.midi, 12 * (o + 1) + NAT[LET.indexOf(l)] + a, name);
+      assert.strictEqual(T.spellName(l, a), l + accStr(a));
+      if (a >= 0 && a <= 1 && !(l === 'B' && a === 1) && !(l === 'E' && a === 1)) assert.strictEqual(T.noteName(pp.midi), name, 'coerente con noteName (solo diesis): ' + name);
+    }
+    assert.strictEqual(T.syllableOf('Bb'), 'Sib');
+    assert.strictEqual(T.syllableOf('F#'), 'Fa#');
+    assert.strictEqual(T.syllableOf('Ebb'), 'Mibb');
+    for (const l of LET) assert.strictEqual(T.syllableOf(l), T.noteNameIt(60 + NAT[LET.indexOf(l)]).replace(/\d+$/, ''));
+    assert.strictEqual(T.prettyNote('Bb'), 'B♭');
+    assert.strictEqual(T.prettyNote('F#4'), 'F♯4');
+    assert.strictEqual(T.prettyNote('Sib'), 'Si♭');
+    assert.strictEqual(T.prettyNote('F##'), 'F♯♯');
+    assert.strictEqual(T.prettyNote('B'), 'B');
+    assert.strictEqual(T.prettyNote('Si3'), 'Si3');
+  }
+
+  // scale: struttura, ortografia, derivazione dalle scale madre
+  {
+    const MAJ_STEPS = T.scaleNotes('C', 'maj').steps;
+    assert.strictEqual(T.scaleNotes('C', 'maj').structure.join(' '), 'T T S T T T S', 'struttura della scala maggiore');
+    const rot = (a, k) => a.slice(k).concat(a.slice(0, k));
+    const byId = (id) => T.SCALE_TYPES.find((t) => t.id === id);
+    ['maj', 'minNat', 'minHarm', 'minMel', 'majPent', 'minPent', 'blues', 'dorian', 'phrygian', 'lydian', 'mixolydian', 'locrian'].forEach((id) => assert.ok(byId(id), id));
+    assert.strictEqual(new Set(T.SCALE_TYPES.map((t) => t.id)).size, T.SCALE_TYPES.length, 'id unici');
+    assert.throws(() => T.scaleNotes('C', 'nonesiste'));
+    assert.throws(() => T.scaleNotes('H', 'maj'));
+
+    // i modi sono rotazioni della scala maggiore; minore naturale = modo di la (eolio)
+    const modeStart = { maj: 0, dorian: 1, phrygian: 2, lydian: 3, mixolydian: 4, minNat: 5, locrian: 6 };
+    Object.keys(modeStart).forEach((id) => assert.deepStrictEqual(T.scaleNotes('C', id).steps, rot(MAJ_STEPS, modeStart[id]), id));
+
+    for (const tonic of TONICS) {
+      const tpc = pcOfName(tonic);
+      T.SCALE_TYPES.forEach((type) => {
+        const sc = T.scaleNotes(tonic, type.id), ctx = `${tonic} ${type.id}`;
+        assert.strictEqual(sc.steps.reduce((s, x) => s + x, 0), 12, 'si chiude all\'ottava: ' + ctx);
+        assert.strictEqual(sc.notes.length, sc.steps.length, ctx);
+        assert.strictEqual(sc.notes[0].name, tonic, ctx);
+        assert.strictEqual(sc.top.pc, tpc, ctx);
+        assert.strictEqual(sc.top.midi, sc.notes[0].midi + 12, ctx);
+        let off = 0;
+        sc.notes.forEach((n, i) => {
+          assert.strictEqual(n.pc, mod12(tpc + off), `${ctx} grado ${i}`);
+          assert.strictEqual(pcOfName(n.name), n.pc, `${ctx} nome/pc ${n.name}`);
+          assert.strictEqual(mod12(n.midi), n.pc);
+          assert.strictEqual(n.nameIt, T.syllableOf(n.name));
+          assert.strictEqual(n.pitch, n.name + n.octave);
+          assert.strictEqual(n.key, `${n.letter.toLowerCase()}${accStr(n.acc)}/${n.octave}`);
+          off += sc.steps[i];
+          if (i) assert.ok(n.midi > sc.notes[i - 1].midi, 'ascendente ' + ctx);
+          assert.strictEqual(T.parseSpelled(n.pitch).midi, n.midi, `${ctx} ${n.pitch}`);
+        });
+        // una lettera per grado: le scale di 7 note usano ogni lettera una volta
+        const letters = sc.notes.map((n) => n.letter), li0 = LET.indexOf(tonic[0]);
+        assert.deepStrictEqual(letters, sc.notes.map((n) => LET[(li0 + n.span - 1) % 7]), 'lettera = tonica + grado: ' + ctx);
+        if (sc.notes.length === 7) assert.strictEqual(new Set(letters).size, 7, 'sette lettere diverse: ' + ctx);
+      });
+    }
+
+    for (const tonic of TONICS) {
+      const P = (id) => T.scaleNotes(tonic, id).notes.map((n) => n.pc);
+      const maj = P('maj'), nat = P('minNat'), harm = P('minHarm'), mel = P('minMel');
+      assert.deepStrictEqual(harm, nat.map((x, i) => (i === 6 ? mod12(x + 1) : x)), 'armonica = naturale con la 7a alzata ' + tonic);
+      assert.deepStrictEqual(mel, nat.map((x, i) => (i >= 5 ? mod12(x + 1) : x)), 'melodica = naturale con 6a e 7a alzate ' + tonic);
+      assert.deepStrictEqual(P('majPent'), [0, 1, 2, 4, 5].map((i) => maj[i]), 'pentatonica maggiore = maggiore senza 4a e 7a ' + tonic);
+      assert.deepStrictEqual(P('minPent'), [0, 2, 3, 4, 6].map((i) => nat[i]), 'pentatonica minore = minore senza 2a e 6a ' + tonic);
+      const mp = P('minPent'), bl = P('blues'), tri = mod12(mp[0] + 6);
+      assert.strictEqual(bl.length, 6);
+      assert.deepStrictEqual(bl.filter((x) => x !== tri), mp, 'blues = pentatonica minore + quinta diminuita ' + tonic);
+      assert.ok(bl.includes(tri));
+    }
+
+    const names = (t, id) => T.scaleNotes(t, id).notes.map((n) => n.name).join(' ');
+    assert.strictEqual(names('F', 'maj'), 'F G A Bb C D E');
+    assert.strictEqual(names('C#', 'maj'), 'C# D# E# F# G# A# B#');
+    assert.strictEqual(names('Db', 'maj'), 'Db Eb F Gb Ab Bb C');
+    assert.strictEqual(names('A', 'minHarm'), 'A B C D E F G#');
+    assert.strictEqual(names('A', 'minMel'), 'A B C D E F# G#');
+    assert.strictEqual(names('C', 'blues'), 'C Eb F Gb G Bb');
+    assert.strictEqual(names('D', 'dorian'), 'D E F G A B C');
+    COMMON.forEach((t) => assert.strictEqual(T.scaleNotes(t, 'maj').doubleAcc, false, 'senza doppie alterazioni: ' + t));
+    assert.strictEqual(T.scaleNotes('G#', 'maj').doubleAcc, true, 'Sol# maggiore ha Fa##');
+    assert.strictEqual(T.scaleNotes('G#', 'maj').notes[6].name, 'F##');
+    assert.strictEqual(T.scaleNotes('C', 'maj').notes[0].midi, 60);
+    assert.strictEqual(T.scaleNotes('C', 'maj', 48).notes[0].midi, 48);
+    assert.strictEqual(T.scaleNotes('Bb', 'maj').notes[0].pitch, 'Bb4');
+    assert.deepStrictEqual(T.scaleNotes('C', 'maj').notes.map((n) => n.degree), [1, 2, 3, 4, 5, 6, 7]);
+    // blues: due note sulla stessa lettera (quinta diminuita e quinta giusta), grado = numero nella scala madre
+    assert.deepStrictEqual(T.scaleNotes('C', 'blues').notes.map((n) => n.span), [1, 3, 4, 5, 5, 7]);
+    assert.strictEqual(T.scaleNotes('C', 'blues').notes.map((n) => n.label).join(' '), '1 b3 4 b5 5 b7');
+    assert.strictEqual(T.scaleNotes('A', 'minMel').notes.map((n) => n.label).join(' '), '1 2 b3 4 5 6 7');
+  }
+
+  // intervalli
+  {
+    const iv = T.intervalBetween('C4', 'E4');
+    assert.deepStrictEqual([iv.number, iv.quality, iv.semitones, iv.nameIt, iv.abbr], [3, 'M', 4, 'terza maggiore', 'M3']);
+    const nm = (a, b) => T.intervalBetween(a, b).nameIt;
+    assert.strictEqual(nm('C4', 'G4'), 'quinta giusta');
+    assert.strictEqual(nm('C4', 'F#4'), 'quarta aumentata');
+    assert.strictEqual(nm('C4', 'Gb4'), 'quinta diminuita');
+    assert.strictEqual(nm('C4', 'C5'), 'ottava giusta');
+    assert.strictEqual(nm('C4', 'C4'), 'unisono giusto');
+    assert.strictEqual(nm('C4', 'C#4'), 'unisono aumentato');
+    assert.strictEqual(nm('C4', 'D5'), 'nona maggiore');
+    assert.strictEqual(nm('E4', 'C5'), 'sesta minore');
+    assert.strictEqual(nm('B3', 'F4'), 'quinta diminuita');
+    assert.strictEqual(nm('C4', 'C6'), 'quindicesima giusta');
+    assert.strictEqual(T.intervalBetween('C4', 'F#4').semitones, T.intervalBetween('C4', 'Gb4').semitones, 'enarmonici: stessi semitoni, nome diverso');
+    const rev = T.intervalBetween('G4', 'C4');
+    assert.strictEqual(rev.swapped, true, 'nomi dati al contrario: si ordinano dal basso');
+    assert.strictEqual(rev.nameIt, 'quinta giusta');
+    assert.strictEqual(T.intervalBetween('C4', 'G4').swapped, false);
+    assert.throws(() => T.intervalBetween('C', 'G'), 'serve l\'ottava');
+
+    const OCT = [3, 4], pitches = [];
+    for (const l of LET) for (const a of [-1, 0, 1]) for (const o of OCT) pitches.push(l + accStr(a) + o);
+    const dpos = (n) => { const p = T.parseSpelled(n); return p.octave * 7 + LET.indexOf(p.letter); };
+    let pairs = 0;
+    const INV_Q = { P: 'P', M: 'm', m: 'M', A: 'd', d: 'A', AA: 'dd', dd: 'AA' };
+    for (const a of pitches) for (const b of pitches) {
+      if (dpos(b) < dpos(a) || dpos(b) - dpos(a) > 14) continue;
+      if (dpos(b) === dpos(a) && T.parseSpelled(b).midi < T.parseSpelled(a).midi) continue; // stessa lettera ma più bassa: l'intervallo si conta dal basso
+      pairs++;
+      const x = T.intervalBetween(a, b), ctx = a + '→' + b;
+      assert.strictEqual(x.number, dpos(b) - dpos(a) + 1, ctx);
+      assert.strictEqual(x.semitones, T.parseSpelled(b).midi - T.parseSpelled(a).midi, ctx);
+      if (x.quality === null) { assert.ok(/eccezionale|più di un/.test(x.nameIt), 'qualità fuori tabella (più di due alterazioni di scarto): ' + ctx); continue; }
+      assert.strictEqual(x.nameIt, T.intervalName(x.number, x.quality), ctx);
+      assert.strictEqual(x.semitones, T.intervalSemitones(x.number, x.quality), 'semitoni coerenti con numero e qualità ' + ctx);
+      assert.strictEqual(T.noteAbove(a, x.number, x.quality).pitch, b, 'andata e ritorno ' + ctx);
+      if (x.number <= 8) {
+        const inv = T.invertInterval(x.number, x.quality);
+        if (inv === null) { assert.ok(x.number === 8 && (x.quality === 'A' || x.quality === 'AA'), 'rivolto assente solo per l\'ottava aumentata: ' + ctx); continue; }
+        assert.strictEqual(inv.number + x.number, 9, ctx);
+        assert.strictEqual(inv.quality, INV_Q[x.quality], ctx);
+        assert.strictEqual(T.intervalSemitones(inv.number, inv.quality) + x.semitones, 12, 'rivolto: i semitoni fanno 12 ' + ctx);
+        const aUp = T.parseSpelled(a), up = a.replace(/\d$/, '') + (aUp.octave + 1);
+        const y = T.intervalBetween(b, up);
+        assert.deepStrictEqual([y.number, y.quality], [inv.number, inv.quality], 'rivolto = salire la nota bassa di un\'ottava ' + ctx);
+      }
+    }
+    assert.ok(pairs > 500, 'abbastanza coppie provate: ' + pairs);
+    assert.strictEqual(T.noteAbove('C4', 3, 'm').pitch, 'Eb4');
+    assert.strictEqual(T.noteAbove('E4', 5, 'P').pitch, 'B4');
+    assert.strictEqual(T.noteAbove('B4', 2, 'M').pitch, 'C#5');
+    assert.strictEqual(T.noteAbove('C4', 3, 'P'), null, 'una terza non è mai giusta');
+    assert.strictEqual(T.noteAbove('C4', 5, 'M'), null, 'una quinta non è mai maggiore');
+    assert.strictEqual(T.noteAbove('F4', 1, 'P').pitch, 'F4');
+    assert.strictEqual(T.noteAbove('F4', 8, 'P').pitch, 'F5');
+
+    // elenco degli intervalli da proporre: coerente con le funzioni, ordinato, senza doppioni
+    const L = T.INTERVAL_TYPES;
+    assert.strictEqual(new Set(L.map((t) => t.id)).size, L.length);
+    L.forEach((t) => {
+      assert.strictEqual(t.semitones, T.intervalSemitones(t.number, t.quality), t.id);
+      assert.strictEqual(t.nameIt, T.intervalName(t.number, t.quality), t.id);
+      assert.strictEqual(t.id, T.intervalAbbr(t.number, t.quality), t.id);
+    });
+    L.slice(1).forEach((t, i) => assert.ok(t.semitones > L[i].semitones || (t.semitones === L[i].semitones && t.number > L[i].number), 'ordine ' + t.id));
+    assert.strictEqual(L[0].id, 'P1');
+    assert.ok(L.some((t) => t.number === 8) && L.some((t) => t.number === 15), 'da unisono a quindicesima');
+    assert.ok(L.some((t) => t.id === 'A4') && L.some((t) => t.id === 'd5'), 'tritono nei due nomi');
+    // consonanza: dipende dal grado semplice
+    const cons = (n, q) => T.consonanceOf(n, q).id;
+    [[1, 'P'], [5, 'P'], [8, 'P'], [12, 'P'], [15, 'P']].forEach(([n, q]) => assert.strictEqual(cons(n, q), 'perfetta', n + q));
+    [[3, 'M'], [3, 'm'], [6, 'M'], [6, 'm'], [10, 'M'], [13, 'm']].forEach(([n, q]) => assert.strictEqual(cons(n, q), 'imperfetta', n + q));
+    [[2, 'M'], [2, 'm'], [7, 'M'], [7, 'm'], [9, 'm'], [4, 'A'], [5, 'd'], [3, 'A'], [1, 'A']].forEach(([n, q]) => assert.strictEqual(cons(n, q), 'dissonante', n + q));
+    assert.strictEqual(cons(4, 'P'), 'dipende');
+    L.forEach((t) => assert.ok(['perfetta', 'imperfetta', 'dissonante', 'dipende'].includes(T.consonanceOf(t.number, t.quality).id), t.id));
+  }
+
+  // tonalità e armature
+  {
+    const fifths = [-7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7];
+    fifths.forEach((f) => assert.strictEqual(T.fifthsOf(T.majorKeyOf(f)), f, 'andata e ritorno ' + f));
+    assert.strictEqual(T.majorKeyOf(0), 'C');
+    assert.strictEqual(T.majorKeyOf(1), 'G');
+    assert.strictEqual(T.majorKeyOf(-1), 'F');
+    assert.strictEqual(T.majorKeyOf(7), 'C#');
+    assert.strictEqual(T.majorKeyOf(-7), 'Cb');
+    assert.strictEqual(T.majorKeyOf(6), 'F#');
+    assert.strictEqual(T.majorKeyOf(-6), 'Gb');
+    assert.throws(() => T.majorKeyOf(8));
+    // ogni quinta in su sposta la tonica di 7 semitoni
+    for (let f = -7; f < 7; f++) assert.strictEqual(mod12(pcOfName(T.majorKeyOf(f + 1)) - pcOfName(T.majorKeyOf(f))), 7, 'quinta ' + f);
+
+    fifths.forEach((f) => {
+      const sig = T.keySignature(f), maj = T.scaleNotes(T.majorKeyOf(f), 'maj');
+      assert.strictEqual(sig.count, Math.abs(f));
+      assert.strictEqual(sig.kind, f > 0 ? '#' : f < 0 ? 'b' : '');
+      assert.strictEqual(sig.letters.length, sig.count);
+      // le note alterate della scala maggiore sono esattamente quelle dell'armatura, e solo con quel segno
+      const altered = maj.notes.filter((n) => n.acc !== 0);
+      assert.deepStrictEqual(altered.map((n) => n.letter).sort(), sig.letters.slice().sort(), 'note alterate ' + f);
+      altered.forEach((n) => assert.strictEqual(n.acc, f > 0 ? 1 : -1, `${f} ${n.name}`));
+      assert.deepStrictEqual(sig.notes, sig.letters.map((l) => l + sig.kind));
+    });
+    // ordine dei diesis: ogni segno una quinta sopra il precedente (F C G D A E B); dei bemolli una quinta sotto (B E A D G C F)
+    const sh = T.keySignature(7), fl = T.keySignature(-7);
+    for (let i = 1; i < 7; i++) {
+      assert.strictEqual(mod12(pcOfName(sh.notes[i]) - pcOfName(sh.notes[i - 1])), 7, 'diesis ' + i);
+      assert.strictEqual(mod12(pcOfName(fl.notes[i]) - pcOfName(fl.notes[i - 1])), 5, 'bemolli ' + i);
+    }
+    assert.strictEqual(sh.letters.join(''), 'FCGDAEB');
+    assert.strictEqual(fl.letters.join(''), 'BEADGCF');
+    assert.deepStrictEqual(T.keySignature(3).letters, sh.letters.slice(0, 3), 'le armature crescono una alterazione per volta');
+    assert.deepStrictEqual(T.keySignature(-3).letters, fl.letters.slice(0, 3));
+    // l'ultimo diesis è la sensibile (un semitono sotto la tonica), l'ultimo bemolle è il quarto grado
+    for (let f = 1; f <= 7; f++) assert.strictEqual(mod12(pcOfName(T.majorKeyOf(f)) - pcOfName(T.keySignature(f).notes[f - 1])), 1, 'ultimo diesis = sensibile ' + f);
+    for (let f = 1; f <= 7; f++) assert.strictEqual(T.keySignature(-f).notes[f - 1], T.scaleNotes(T.majorKeyOf(-f), 'maj').notes[3].name, 'ultimo bemolle = quarta grado ' + f);
+
+    // le dodici note: ogni nota è tonica di una tonalità con al massimo 6 alterazioni, e tutte hanno 0-7 alterazioni
+    const keys = fifths.map((f) => ({ f, tonic: T.majorKeyOf(f) }));
+    for (let pc = 0; pc < 12; pc++) {
+      const ks = keys.filter((k) => pcOfName(k.tonic) === pc);
+      assert.ok(ks.length >= 1 && ks.length <= 2, 'pc ' + pc);
+      assert.ok(Math.min(...ks.map((k) => Math.abs(k.f))) <= 6, 'una scrittura con al massimo 6 alterazioni: pc ' + pc);
+      if (ks.length === 2) assert.strictEqual(ks[0].f + 12, ks[1].f, 'enarmoniche: differiscono di 12 quinte');
+    }
+    assert.strictEqual(new Set(keys.map((k) => Math.abs(k.f))).size, 8, 'da 0 a 7 alterazioni');
+
+    // relative: minore = terza minore sotto (stessa armatura, stesse note della maggiore)
+    fifths.forEach((f) => {
+      const M = T.majorKeyOf(f), m = T.relativeMinor(M);
+      assert.strictEqual(T.relativeMajor(m), M, 'andata e ritorno ' + M);
+      assert.strictEqual(mod12(pcOfName(m) + 3), pcOfName(M), 'relativa minore = 3 semitoni sotto ' + M);
+      assert.strictEqual(LET[(LET.indexOf(M[0]) + 5) % 7], m[0], 'la sesta lettera ' + M);
+      const nat = T.scaleNotes(m, 'minNat').notes.map((n) => n.name), maj = T.scaleNotes(M, 'maj').notes.map((n) => n.name);
+      assert.deepStrictEqual(nat.slice().sort(), maj.slice().sort(), 'stesse note, stessa ortografia ' + M);
+      assert.strictEqual(T.keyInfo(f).minor, m);
+      assert.strictEqual(T.keyInfo(f).major, M);
+      assert.strictEqual(T.fifthsOfMinor(m), f, 'armatura della minore ' + m);
+    });
+    assert.strictEqual(T.relativeMinor('C'), 'A');
+    assert.strictEqual(T.relativeMinor('Eb'), 'C');
+    assert.strictEqual(T.relativeMinor('F#'), 'D#');
+    assert.strictEqual(T.relativeMajor('A'), 'C');
+    assert.strictEqual(T.relativeMajor('F#'), 'A');
+    assert.strictEqual(T.relativeMajor('Bb'), 'Db');
+    assert.strictEqual(T.keyInfo(-2).major, 'Bb');
+    assert.strictEqual(T.keyInfo(-2).minor, 'G');
+    assert.strictEqual(T.keyInfo(-2).signature.count, 2);
+    assert.strictEqual(T.keyInfo(-2).majorScale.notes[0].name, 'Bb');
+
+    // cerchio delle quinte: dodici posti, ogni posto una quinta sopra il precedente, enarmoniche a 5/6/7
+    const C = T.circleOfFifths();
+    assert.strictEqual(C.length, 12);
+    assert.strictEqual(C[0].major, 'C');
+    assert.strictEqual(C[0].minor, 'A');
+    C.forEach((e, i) => {
+      assert.strictEqual(e.pos, i);
+      assert.strictEqual(e.major, T.majorKeyOf(e.fifths));
+      assert.strictEqual(e.minor, T.relativeMinor(e.major));
+      if (i) assert.strictEqual(mod12(pcOfName(e.major) - pcOfName(C[i - 1].major)), 7);
+      if (e.enh) {
+        assert.strictEqual(pcOfName(T.majorKeyOf(e.enh)), pcOfName(e.major), 'enarmonica ' + e.major);
+        assert.strictEqual(Math.abs(e.enh - e.fifths), 12);
+        assert.ok(Math.abs(e.enh) <= 7);
+      }
+    });
+    assert.deepStrictEqual(C.filter((e) => e.enh !== undefined).map((e) => e.pos), [5, 6, 7]);
+    assert.strictEqual(new Set(C.map((e) => pcOfName(e.major))).size, 12, 'ogni nota una volta');
+  }
+
+  // tempo e battute
+  {
+    const DEN = { 2: 'h', 4: 'q', 8: '8' };
+    assert.deepStrictEqual(T.TIME_SIGNATURES, ['2/4', '3/4', '4/4', '6/8']);
+    T.TIME_SIGNATURES.forEach((ts) => {
+      const info = T.timeSigInfo(ts), [num, den] = ts.split('/').map(Number), unit = T.DURATIONS.find((d) => d.id === DEN[den]);
+      assert.strictEqual(info.num, num);
+      assert.strictEqual(info.den, den);
+      assert.strictEqual(T.barBeats(ts), num * unit.beats, 'battuta in semiminime: ' + ts);
+      const plan = T.barPlan(ts);
+      assert.strictEqual(plan.length, info.pulses, ts);
+      assert.strictEqual(plan[0].strength, 'forte', 'il primo battito è sempre forte ' + ts);
+      assert.strictEqual(plan.reduce((s, b) => s + b.length, 0), T.barBeats(ts), 'i battiti riempiono la battuta ' + ts);
+      let t = 0;
+      plan.forEach((b, i) => {
+        assert.strictEqual(b.n, i + 1);
+        assert.strictEqual(b.start, t, ts);
+        t += b.length;
+        assert.strictEqual(b.subs.reduce((s, x) => s + x.length, 0), b.length, 'suddivisioni = battito ' + ts);
+        assert.strictEqual(b.subs[0].label, String(i + 1));
+        assert.strictEqual(b.subs[0].start, b.start);
+        assert.ok(['forte', 'medio', 'debole'].includes(b.strength));
+      });
+      assert.strictEqual(plan.reduce((s, b) => s + b.subs.length, 0), info.subdivisions, ts);
+      assert.strictEqual(info.type, den === 8 ? 'composto' : 'semplice');
+    });
+    assert.strictEqual(T.timeSigInfo('6/8').pulses, 2);
+    assert.strictEqual(T.timeSigInfo('4/4').pulses, 4);
+    assert.strictEqual(T.barPlan('4/4')[2].strength, 'medio', 'in 4/4 il terzo battito è semiforte');
+    assert.strictEqual(T.barPlan('6/8')[0].subs.length, 3, 'in 6/8 ogni battito si divide in tre');
+    assert.strictEqual(T.barPlan('3/4')[0].subs.length, 2, 'in 3/4 in due');
+    assert.throws(() => T.timeSigInfo('5/4'));
+    assert.strictEqual(T.barSeconds('4/4', 60), 4);
+    assert.strictEqual(T.barSeconds('2/4', 120), 1);
+    assert.strictEqual(T.barSeconds('6/8', 90), 2);
+    T.TIME_SIGNATURES.forEach((ts) => [40, 77, 160].forEach((bpm) => assert.ok(Math.abs(T.barSeconds(ts, bpm) - T.barBeats(ts) * 60 / bpm) < 1e-9)));
+    // indicazioni di movimento: intervalli contigui, nessuno scoperto tra 40 e 200
+    const TM = T.TEMPO_MARKS;
+    TM.slice(1).forEach((m, i) => assert.strictEqual(m.lo, TM[i].hi + 1, 'contigui ' + m.id));
+    assert.strictEqual(TM[0].lo, 40);
+    for (let bpm = 40; bpm <= 200; bpm++) {
+      const m = T.tempoMark(bpm);
+      assert.ok(m.lo <= bpm && bpm <= m.hi, 'bpm ' + bpm);
+      assert.strictEqual(TM.filter((x) => x.lo <= bpm && bpm <= x.hi).length, 1);
+    }
+    assert.strictEqual(T.tempoMark(10).id, TM[0].id, 'sotto il minimo: la più lenta');
+    assert.strictEqual(T.tempoMark(500).id, TM[TM.length - 1].id, 'sopra il massimo: la più veloce');
+    // dinamiche: dal più piano al più forte, nome coerente con la sigla
+    const D = T.DYNAMICS;
+    assert.strictEqual(new Set(D.map((d) => d.id)).size, D.length);
+    D.slice(1).forEach((d, i) => assert.ok(d.level > D[i].level, 'in ordine di intensità ' + d.id));
+    D.forEach((d) => {
+      assert.ok(/^[pmf]+$/.test(d.id), d.id);
+      assert.strictEqual(d.nameIt.startsWith('mezzo'), d.id[0] === 'm', d.id);
+      assert.strictEqual(/fort/.test(d.nameIt), d.id.includes('f'), d.id);
+      assert.strictEqual(/pian/.test(d.nameIt), d.id.includes('p'), d.id);
+    });
+  }
+}
+// ===== Teoria: fine =====
+
 console.log('tutti i test passati');
