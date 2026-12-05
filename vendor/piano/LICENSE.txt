@@ -1,0 +1,6 @@
+Salamander Grand Piano V2 (Yamaha C5), campioni a 30 note (una ogni terza minore, da A0 a C8), un solo strato di dinamica, in MP3.
+
+Autore: Alexander Holm
+Licenza: Creative Commons Attribution 3.0 (CC BY 3.0) - http://creativecommons.org/licenses/by/3.0/
+Fonte dei file: https://tonejs.github.io/audio/salamander/ (copia usata da Tone.js, repository Tonejs/audio, cartella salamander; il suo README indica «Licence: CC-by, Author: Alexander Holm»).
+Scaricati il 2026-12-05 senza modifiche ai file. Usati da index.html (loadPiano/pianoNote) per «Ascolta» e per il suono del sito nella prova a tempo.

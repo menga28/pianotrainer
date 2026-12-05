@@ -521,6 +521,18 @@
 </details>
 
 <details class="card sec">
+<summary><h2>Ascoltare lo spartito</h2></summary>
+<ol>
+  <li>Premi <b>Ascolta</b> (accanto a «Ferma»): dopo la conta il sito suona lo spartito con un pianoforte, mano destra e sinistra insieme, al BPM che hai scelto. Il cursore scorre, la nota che suona diventa blu e sulla tastiera sotto lo spartito si illuminano i tasti.</li>
+  <li>Non ti valuta e non salva nulla: puoi suonarci sopra (anche con la pianola) per provare a sincronizzarti. Le note che suoni non contano.</li>
+  <li>Per sentire solo una parte, scegli prima le battute (campi o trascinando sullo spartito); un tocco su una battuta lo fa ripartire da lì. «Ferma» o <kbd>Esc</kbd> lo interrompono.</li>
+  <li>Il metronomo si sente se «Metronomo» è acceso; il BPM più lento aiuta a imparare il passaggio.</li>
+</ol>
+<p><b>Il sito suona (a tempo)</b>, nelle Impostazioni, fa sentire le note scritte anche durante la prova a tempo: tutto lo spartito, solo la mano destra o solo la sinistra (utile per provare una mano sentendo l'altra). Tu suoni, il programma ti valuta come sempre. In «Aspetta» non c'è nulla da sincronizzare e non suona.</p>
+<p>La prima volta il sito carica il suono del pianoforte (circa 2 MB, una frazione di secondo). Il suono è registrato da un pianoforte vero (Salamander Grand Piano, di Alexander Holm, licenza CC BY 3.0); se non si carica, il sito usa un suono sintetico.</p>
+</details>
+
+<details class="card sec">
 <summary><h2>Ripetere alcune battute in loop</h2></summary>
 <ol>
   <li>Scegli le battute con i campi «Dalla battuta» e «Alla battuta», oppure <b>trascina sullo spartito</b>: una fascia grigia mostra l'intervallo (un clic singolo imposta solo la partenza).</li>
@@ -591,7 +603,7 @@
 
 <details class="card sec">
 <summary><h2>Impostazioni salvate</h2></summary>
-<p>Spartito, modalità, BPM, tolleranza, calibrazione, interruttori, numero di tasti, scheda aperta, sezioni aperte o chiuse, intervallo di battute e «Più informazioni» restano dopo il ricaricamento (memoria locale del browser, non cookie). Valgono per quel browser e quell'indirizzo. Ogni sezione si apre e si chiude cliccando il titolo.</p>
+<p>Spartito, modalità, BPM, tolleranza, calibrazione, «Il sito suona», interruttori, numero di tasti, scheda aperta, sezioni aperte o chiuse, intervallo di battute e «Più informazioni» restano dopo il ricaricamento (memoria locale del browser, non cookie). Valgono per quel browser e quell'indirizzo. Ogni sezione si apre e si chiude cliccando il titolo.</p>
 </details>
 </div>
 
@@ -938,7 +950,7 @@ async function loadOsmd(entry, seq) {
   const boxes = osmdBoxes(svg, sm.length, nStaves);
   if (boxes) {
     const per = sm.map(() => []);
-    steps.forEach((st, i) => { if (info[i].gnotes[0]) per[info[i].measure].push({ beat: st.time * 4, x: X(info[i].gnotes[0]) }); });
+    steps.forEach((st, i) => { const k = T.anchorNote(st.notes), g = info[i].gnotes[k]; if (g) per[info[i].measure].push({ beat: st.time * 4, x: X(g) }); });
     if (per.every((pts) => pts.length)) {
       per.forEach((pts, mi) => pts.push({ beat: (sm[mi].AbsoluteTimestamp.RealValue + sm[mi].Duration.RealValue) * 4, x: boxes[mi].right }));
       const rows = [];
@@ -1543,11 +1555,48 @@ function stopClicks() {
   clickOscs = [];
   if (clickBus) { clickBus.disconnect(); clickBus = null; }
 }
-// Una nota di pianoforte: triangolare più una sinusoide all'ottava (più dolce del solo triangolo), attacco rapido e caduta naturale che continua per tutta la durata, poi un breve rilascio. `dur` in secondi.
-//TODO: timbro e volume (0,09 per nota, accordi fino a nove note) scelti a orecchio da me, mai ascoltati con casse vere: da tarare; è un sintetizzatore a oscillatori, non un pianoforte campionato
-function pianoNote(midi, when, dur) {
+// Pianoforte a campioni (vendor/piano, Salamander Grand Piano, CC BY 3.0): 30 MP3 (~2 MB) letti e decodificati la prima volta che servono (Ascolta, prova a tempo con «Il sito suona», «Suono nel browser»). Se un campione manca o non si decodifica, quella nota ripiega sul sintetizzatore (pianoSynth).
+//TODO: caricamento e suono dei campioni provati solo in Chromium headless (30/30 decodificati, istanti programmati, picco del mix misurato con OfflineAudioContext), mai ascoltati con casse vere; un solo strato di dinamica (nessuna velocità), nessun pedale, rilascio fisso (setTargetAtTime 0,08 s); su connessione lenta o Safari/iOS i tempi di decodifica sono da misurare
+// onset: secondi di silenzio all'inizio di ogni file (fino a 16 ms misurati), saltati all'avvio perché l'attacco cada sul click.
+const piano = { state: 'idle', buffers: new Map(), onset: new Map(), promise: null };
+function loadPiano() {
+  if (piano.promise) return piano.promise;
+  const ctx = ensureAudio(), t0 = performance.now();
+  const files = [...new Set(Array.from({ length: 88 }, (_, i) => T.pianoSample(21 + i).file))];
+  piano.state = 'loading';
+  piano.promise = Promise.all(files.map(async (f) => {
+    try {
+      const r = await fetch(`vendor/piano/${f}.mp3`);
+      if (!r.ok) throw new Error('risposta ' + r.status);
+      const b = await ctx.decodeAudioData(await r.arrayBuffer()), d = b.getChannelData(0);
+      let i = 0;
+      while (i < d.length && Math.abs(d[i]) < 0.003) i++;
+      piano.buffers.set(f, b); piano.onset.set(f, Math.min(0.05, i / b.sampleRate));
+    } catch (e) { console.warn(`[AUDIO] campione ${f} non caricato: ${e.message}`); }
+  })).then(() => {
+    piano.state = piano.buffers.size ? 'ready' : 'failed';
+    console.log(`[TIMING] pianoforte ${piano.buffers.size}/${files.length} campioni ${Math.round(performance.now() - t0)} ms`);
+    if (!piano.buffers.size) { log('Pianoforte: nessun campione caricato, suona il sintetizzatore'); piano.promise = null; }
+    return piano.buffers.size === files.length;
+  });
+  return piano.promise;
+}
+// Una nota a `when` (secondi di contesto) lunga `dur` secondi e col volume `gain`: dal campione più vicino trasposto, tenuta fino a dur e poi smorzata; senza campione, dal sintetizzatore.
+function pianoNote(midi, when, dur, gain) {
+  const sm = T.pianoSample(midi), buf = piano.buffers.get(sm.file);
+  if (!buf) { pianoSynth(midi, when, dur, gain); return; }
   if (!noteBus) { noteBus = audio.createGain(); noteBus.connect(audio.destination); }
-  const f = 440 * 2 ** ((midi - 69) / 12), g = audio.createGain(), peak = 0.09, tau = 0.9;
+  const src = audio.createBufferSource(), g = audio.createGain();
+  src.buffer = buf; src.playbackRate.value = sm.rate;
+  g.gain.setValueAtTime(gain, when); g.gain.setTargetAtTime(0, when + dur, 0.08);
+  src.connect(g).connect(noteBus); src.start(when, piano.onset.get(sm.file) || 0); src.stop(when + dur + 0.6);
+  noteOscs.push(src);
+  src.onended = () => { const i = noteOscs.indexOf(src); if (i >= 0) noteOscs.splice(i, 1); g.disconnect(); };
+}
+// Ripiego senza campioni: triangolare più una sinusoide all'ottava, attacco rapido e caduta che continua per tutta la durata, poi un breve rilascio.
+function pianoSynth(midi, when, dur, gain) {
+  if (!noteBus) { noteBus = audio.createGain(); noteBus.connect(audio.destination); }
+  const f = 440 * 2 ** ((midi - 69) / 12), g = audio.createGain(), peak = gain * 0.15, tau = 0.9;
   g.gain.setValueAtTime(0.0001, when);
   g.gain.linearRampToValueAtTime(peak, when + 0.008);
   g.gain.exponentialRampToValueAtTime(Math.max(peak * Math.exp(-dur / tau), 0.0002), when + dur);
@@ -1568,14 +1617,18 @@ function stopNotes() {
 }
 // Programma le note dello spartito sull'asse del metronomo: la nota che cade a fromBeat suona al battito k0 (dall'origine a0, in secondi di contesto). Solo le note nell'intervallo, per le mani scelte.
 function scheduleNotes(hands, a0, beatMs, k0, fromBeat, toBeat, bpm) {
-  T.playbackSchedule(T.playbackPick(playNotes, hands), fromBeat, toBeat, k0)
-    .forEach((n) => pianoNote(n.midi, a0 + (n.k * beatMs) / 1000, T.noteSeconds(n.beats, bpm)));
+  const list = T.playbackSchedule(T.playbackPick(playNotes, hands), fromBeat, toBeat, k0), together = new Map();
+  list.forEach((n) => together.set(n.k, (together.get(n.k) || 0) + 1));
+  list.forEach((n) => pianoNote(n.midi, a0 + (n.k * beatMs) / 1000, T.noteSeconds(n.beats, bpm), T.noteGain(together.get(n.k))));
 }
 function applyMetro() { if (clickBus) clickBus.gain.value = $('metro').checked ? 1 : 0; }
 function playNote(midi) {
   ensureAudio();
-  tone(440 * 2 ** ((midi - 69) / 12), audio.currentTime, 0.6, 0.25, 'triangle');
+  if (piano.state === 'idle') loadPiano();
+  if (piano.state === 'ready') pianoNote(midi, audio.currentTime, 0.8, T.NOTE_GAIN_MAX);
+  else tone(440 * 2 ** ((midi - 69) / 12), audio.currentTime, 0.6, 0.25, 'triangle');
 }
+$('sound').addEventListener('change', () => { if ($('sound').checked) loadPiano(); });
 
 // ---------- Avvio e fine
 function syncButtons() {
@@ -1590,6 +1643,13 @@ function showCount(txt, via) {
   el.hidden = !txt; el.textContent = txt; el.classList.toggle('via', !!via);
 }
 
+// Aspetta i campioni del pianoforte (la prima volta ~0,5 s) dicendolo in pagina; se non arrivano si va avanti con il sintetizzatore.
+async function waitPiano() {
+  if (piano.state === 'ready') return;
+  setStatus('Carico il suono del pianoforte…');
+  await loadPiano();
+  if (piano.state === 'failed') setStatus('Il pianoforte non si è caricato: suono il sintetizzatore.');
+}
 // Origine del tempo di una prova a tempo o di un ascolto: a0 = istante di contesto del primo click (0,15 s avanti), firstClickMs = lo stesso istante udibile in performance.now() (dalla misura di getOutputTimestamp, o da currentTime letto ora più la latenza dichiarata), più la calibrazione.
 function audioClock(calibMs) {
   const ctx = audio, lead = 0.15, outLat = (ctx.outputLatency || ctx.baseLatency || 0) * 1000, p0 = performance.now(), a0 = ctx.currentTime + lead;
@@ -1638,6 +1698,7 @@ async function start() {
       log(`Audio non attivo (stato ${audio.state}, gesto sulla pagina: ${gesto ? 'sì' : 'no'})`);
       return;
     }
+    if ($('plays').value !== 'none') { await waitPiano(); if (seq !== startSeq) return; }
     await audioSettled(ctx);
     if (seq !== startSeq) return;
   }
@@ -1691,6 +1752,7 @@ async function listen() {
     setStatus(gesto ? 'L\'audio del computer non si attiva (dispositivo lento o occupato): riprova tra un attimo.' : 'Audio bloccato dal browser: clicca sulla pagina o premi un tasto del PC, l\'ascolto riparte da solo.');
     return;
   }
+  await waitPiano(); if (seq !== startSeq) return;
   await audioSettled(ctx);
   if (seq !== startSeq) return;
   const beatMs = 60000 / bpm, countBeats = Math.min(8, Math.max(1, Math.floor(Number($('countn').value)) || 4));
