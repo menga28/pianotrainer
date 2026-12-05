@@ -4,6 +4,7 @@
     python3 server.py                      # http://localhost:8000, dati in data/pianotrainer.db
     python3 server.py --host 0.0.0.0       # raggiungibile anche dalle altre macchine della rete
     python3 server.py --data /percorso     # cartella dei dati (o il vecchio file progress.json: il DB sta nella stessa cartella)
+    python3 server.py --scores /percorso   # cartella dei file degli spartiti importati (default spartiti/miei)
     python3 server.py --import-legacy      # rilegge i vecchi file JSON e aggiunge ciò che manca al DB (non cancella né sovrascrive nulla)
 
 Solo libreria standard (sqlite3). Nessun login: chi raggiunge il server può leggere e scrivere i dati. Per questo di default ascolta
@@ -872,9 +873,10 @@ if __name__ == '__main__':
     ap.add_argument('--host', default='127.0.0.1')
     ap.add_argument('--port', type=int, default=8000)
     ap.add_argument('--data', default=DEFAULT_DATA, help='cartella dei dati (default: data/); un percorso che finisce in .json è il vecchio progress.json: il DB sta nella sua cartella')
+    ap.add_argument('--scores', default=SCORES_DIR, help='cartella dei file degli spartiti importati (default: spartiti/miei)')
     ap.add_argument('--import-legacy', action='store_true', help='reimporta i vecchi file JSON (progress.json, runs/) aggiungendo ciò che manca al DB')
     a = ap.parse_args()
-    httpd = make_server(a.host, a.port, a.data, a.import_legacy)
+    httpd = make_server(a.host, a.port, a.data, a.import_legacy, a.scores)
     print('Pianotrainer su http://%s:%d  (dati in %s)' % (a.host, a.port, httpd.db.path))
     try:
         httpd.serve_forever()
