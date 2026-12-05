@@ -543,6 +543,7 @@
 <summary><h2>Le due modalità e i colori</h2></summary>
 <ul>
   <li><b>Aspetta</b>: il cursore blu avanza solo quando suoni la nota giusta. Nessuna fretta, conta solo quanti errori fai.</li>
+  <li><b>La pagina ti segue</b>: mentre suoni o ascolti, quando si passa a un altro rigo lo spartito scorre da solo e si porta al centro dello schermo, così lo vedi sempre. Scorre solo al cambio di rigo: se vuoi guardare altrove puoi scorrere a mano, ti lascia in pace fino al rigo dopo.</li>
   <li><b>A tempo</b>: parte una <b>conta</b> (numero grande che scende, poi «Via!»; il campo «Conta» sceglie da 1 a 8 battiti) e poi suoni a tempo con il metronomo. I BPM si scelgono nelle impostazioni.</li>
 </ul>
 <p>Colori a tempo: <span class="dot" style="background:var(--ok)"></span>verde = a tempo, <span class="dot" style="background:var(--early)"></span>arancione = presto, <span class="dot" style="background:var(--late)"></span>viola = tardi, <span class="dot" style="background:var(--bad)"></span>rosso = sbagliata o mancata (anche una nota lasciata troppo presto), <span class="dot" style="background:var(--cur)"></span>blu = la nota di adesso. Le note lunghe vanno tenute almeno il 75% della durata (dalla semiminima in su).</p>
@@ -894,7 +895,7 @@ let audio = null, midiAccess = null, flash = null;
 let clickBus = null, clickOscs = [];
 // «Ascolta»: noteBus e noteOscs sono il suono delle note scritte (separato dal metronomo); playNotes = tutte le note dello spartito caricato; listenRun = { firstClickMs, startMs, endMs, beatMs, countBeats, fromBeat, toBeat } mentre il sito suona senza valutare.
 let noteBus = null, noteOscs = [], playNotes = [], listenRun = null, listenKey = '';
-let anchors = [], staveYs = [], playEl = null, beatEls = [], lastBeatKey = '';
+let anchors = [], staveYs = [], playEl = null, beatEls = [], lastBeatKey = '', followRow = null;
 // Ripartenza: battuta da cui parte la prova (da 1), battito di inizio di ogni battuta e riquadri delle battute nello SVG (null se non disponibili).
 let savedRange = null; // selezione messa da parte dall'interruttore «Selezione» spento
 let fromBar = 1, toBar = 1, barStarts = [0], bars = null, countShown = '';
@@ -1387,6 +1388,25 @@ function renderScore() {
 }
 
 //TODO: sincronia misurata solo sugli istanti programmati in Chromium headless (scarto dal click < 3 ms, vedi docs/claude/sincronia-audio.md), non con lo schermo e le casse vere: restano ignorati il ritardo del display e il vero ritardo di uscita dell'audio; cursore, pallini e «Via!» seguono il click (la Calibrazione sposta solo la valutazione: session.startMs la include, i visuali la tolgono con runCalibMs); non verificato con la pianola vera se la Calibrazione che serve a compensare la latenza di una pianola sia poi quella che si vuole vedere sul cursore
+// Durante una prova o un ascolto la pagina scorre da sola e porta al centro della finestra il rigo in cui si sta suonando; lo fa solo quando si cambia rigo (così chi scorre a mano non viene contrastato fino al rigo dopo). Con prefers-reduced-motion lo scorrimento è immediato.
+//TODO: provato dall'utente sul desktop (2026-12-05); non provato su telefono/tablet veri
+function followScore(bar) {
+  const y = staveYs[bar], svg = $('score').querySelector('svg'), ctm = svg && svg.getScreenCTM();
+  if (!y || !ctm || y.top === followRow) return;
+  followRow = y.top;
+  const pt = svg.createSVGPoint();
+  pt.y = y.top - 14; const top = pt.matrixTransform(ctm).y;
+  pt.y = y.bottom + 34; const bottom = pt.matrixTransform(ctm).y;
+  const dy = T.centerScrollDelta(top, bottom, window.innerHeight);
+  if (Math.abs(dy) >= 4) window.scrollBy({ top: dy, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+// «Aspetta»: il rigo della battuta in cui c'è la nota da suonare ora.
+function followWait() {
+  if (!session || !targets.length) return;
+  const i = T.focusOf(session.targets, session.results)[0];
+  followScore(T.beatPosition(i === undefined ? fromBeatNow() : session.targets[i].beat, barStarts).bar - 1);
+}
+
 // Cursore e pallini dei battiti: solo a tempo e con la prova in corso; il cursore arriva sulla nota nell'istante in cui va suonata.
 function placePlayhead(now) {
   if (!playEl) return;
@@ -1395,6 +1415,7 @@ function placePlayhead(now) {
   if (!clk || !anchors.length) { playEl.setAttribute('display', 'none'); return; }
   const beat = T.beatAt(now, clk.startMs, clk.beatMs), counting = beat < clk.fromBeat;
   const p = T.playheadAt(Math.max(beat, clk.fromBeat), anchors), y = staveYs[p.m];
+  followScore(p.m);
   playEl.setAttribute('x1', p.x); playEl.setAttribute('x2', p.x);
   playEl.setAttribute('y1', y.top - 14); playEl.setAttribute('y2', y.bottom + 14);
   playEl.removeAttribute('display');
@@ -1844,7 +1865,7 @@ function endListen() {
 }
 
 function stop() {
-  startSeq++; collectLog = false;
+  startSeq++; collectLog = false; followRow = null;
   running = false; session = null; countIn = null; loopRun = null; listenRun = null; listenKey = '';
   $('result').hidden = true;
   stopClicks();
@@ -2130,6 +2151,7 @@ function loop() {
   }
   if (!loopRun && session.finished) { finish(); return; }
   if (dirty) renderScore(); else placePlayhead(now);
+  if (mode === 'wait' && (dirty || followRow === null)) followWait();
   updateGuide(now);
   requestAnimationFrame(loop);
 }

@@ -3144,4 +3144,22 @@ const refRootNames = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb'
   assert.throws(() => T.zipEntries(zip.slice(0, zip.length - 30)), /zip/i, 'troncato');
 }
 
+// --- scorrimento della pagina che segue lo spartito: quanti px scorrere per centrare un rigo (top/bottom in coordinate della finestra)
+{
+  const H = 800;
+  assert.strictEqual(T.centerScrollDelta(500, 700, H), 200, 'rigo sotto il centro: si scende della distanza dei centri');
+  assert.strictEqual(T.centerScrollDelta(100, 300, H), -200, 'rigo sopra il centro: si sale');
+  assert.strictEqual(T.centerScrollDelta(300, 500, H), 0, 'già al centro');
+  assert.strictEqual(T.centerScrollDelta(1500, 1700, H), 1200, 'rigo fuori vista in basso');
+  assert.strictEqual(T.centerScrollDelta(-900, -700, H), -1200, 'rigo fuori vista in alto');
+  assert.strictEqual(T.centerScrollDelta(0, 1000, H, 10), -10, 'rigo più alto della finestra: si allinea il bordo alto, con il margine');
+  assert.strictEqual(T.centerScrollDelta(250, 1250, H, 10), 240);
+  assert.strictEqual(T.centerScrollDelta(NaN, 10, H), 0, 'misure non valide: niente scorrimento');
+  assert.strictEqual(T.centerScrollDelta(100, 200, 0), 0, 'finestra senza altezza');
+  // calcolato: dopo lo scorrimento il centro del rigo coincide con il centro della finestra
+  for (const [t, b] of [[40, 190], [620, 800], [-300, -120], [1000, 1180]]) {
+    assert.strictEqual((t + b) / 2 - T.centerScrollDelta(t, b, H), H / 2);
+  }
+}
+
 console.log('tutti i test passati');

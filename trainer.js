@@ -598,6 +598,13 @@
     return bars.findIndex((b) => x >= b.left && x <= b.right && y >= b.top - margin && y <= b.bottom + margin);
   }
 
+  // Quanti px scorrere la pagina perché il rigo (top/bottom in coordinate della finestra) stia al centro di una finestra alta viewH; se il rigo è più alto della finestra si allinea il bordo alto (con margin). Positivo = scendere. 0 se le misure non sono valide.
+  function centerScrollDelta(top, bottom, viewH, margin = 8) {
+    if (![top, bottom, viewH].every(Number.isFinite) || viewH <= 0) return 0;
+    if (bottom - top > viewH - 2 * margin) return top - margin;
+    return (top + bottom) / 2 - viewH / 2;
+  }
+
   // Battito (frazionario) all'istante now; negativo durante la conta iniziale.
   function beatAt(now, startMs, beatMs) {
     return (now - startMs) / beatMs;
@@ -1519,7 +1526,7 @@
     return null;
   }
 
-  const api = { DURATIONS, SCORE_CATEGORIES, groupByCategory, checkMusicXml, stripDoctype, SCORE_NAME_MAX, SCORE_BPM_MIN, SCORE_BPM_MAX, cleanScoreName, scoreNameProblem, suggestScoreName, uniqueScoreName, cleanScoreBpm, zipEntries, mxlRootPath, mxlFallback, noteName, noteNameIt, noteNameBoth, noteNameItBoth, parseToken, parseExercise, targetsOf, buildTargets, targetsFromSteps, CHORD_TYPES, INVERSIONS_IT, maxInversion, chordAnalyze, chordSymbol, chordMidis, chordInfo, labelOf, focusOf, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, DELETED_MAX, RUN_MAX, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, dayKey, seriesFor, starCounts, chartSpans, CHART_MAX_DAYS, CHART_MAX_WEEKS, chartFloor, streak, weekStart, weekGoal, startsOn, firstGroup, beatOfBar, countdownAt, countInCue, barAt, beatAt, beatInBar, playheadAt, bridgeAnchors, KEYBOARD_SIZES, keyboardLayout, keyPosition, RESTART_WINDOW_MS, restartKeys, restartAvailable, RestartGesture, outOfRange, keyGuide, sanitizeSettings, stemOwner, beamClips, LATENCY_SETTLE_MS, LATENCY_TOL_MS, latencySettled, audibleMs, runDigest, noteStatsAcc, endBeatOfBar, normalizeRange, isFullRange, toggleRange, lapTiming, lapAt, lapClicks, loopSummary, durationName, beatsText, beatPosition, intervalInfo, scoreKeyInfo, scaleDegree, noteInfo, chordAnalysis, chordDetail, barInfo, symbolInfo, dynamicInfo, articulationInfo, dynamicAt, playbackNotes, playbackFromTargets, playbackPick, playbackSchedule, playbackAt, playingTargets, pianoSample, noteGain, NOTE_GAIN_MAX, NOTE_HOLD, NOTE_MIN_SEC, noteSeconds, anchorNote };
+  const api = { DURATIONS, SCORE_CATEGORIES, groupByCategory, checkMusicXml, stripDoctype, SCORE_NAME_MAX, SCORE_BPM_MIN, SCORE_BPM_MAX, cleanScoreName, scoreNameProblem, suggestScoreName, uniqueScoreName, cleanScoreBpm, zipEntries, mxlRootPath, mxlFallback, noteName, noteNameIt, noteNameBoth, noteNameItBoth, parseToken, parseExercise, targetsOf, buildTargets, targetsFromSteps, CHORD_TYPES, INVERSIONS_IT, maxInversion, chordAnalyze, chordSymbol, chordMidis, chordInfo, labelOf, focusOf, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, DELETED_MAX, RUN_MAX, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, dayKey, seriesFor, starCounts, chartSpans, CHART_MAX_DAYS, CHART_MAX_WEEKS, chartFloor, streak, weekStart, weekGoal, startsOn, firstGroup, beatOfBar, countdownAt, countInCue, barAt, centerScrollDelta, beatAt, beatInBar, playheadAt, bridgeAnchors, KEYBOARD_SIZES, keyboardLayout, keyPosition, RESTART_WINDOW_MS, restartKeys, restartAvailable, RestartGesture, outOfRange, keyGuide, sanitizeSettings, stemOwner, beamClips, LATENCY_SETTLE_MS, LATENCY_TOL_MS, latencySettled, audibleMs, runDigest, noteStatsAcc, endBeatOfBar, normalizeRange, isFullRange, toggleRange, lapTiming, lapAt, lapClicks, loopSummary, durationName, beatsText, beatPosition, intervalInfo, scoreKeyInfo, scaleDegree, noteInfo, chordAnalysis, chordDetail, barInfo, symbolInfo, dynamicInfo, articulationInfo, dynamicAt, playbackNotes, playbackFromTargets, playbackPick, playbackSchedule, playbackAt, playingTargets, pianoSample, noteGain, NOTE_GAIN_MAX, NOTE_HOLD, NOTE_MIN_SEC, noteSeconds, anchorNote };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Trainer = api;
 
