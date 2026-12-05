@@ -30,6 +30,7 @@ class Base(unittest.TestCase):
         self.dir = os.path.join(self.tmp.name, 'sub')
         self.data = os.path.join(self.dir, 'progress.json')
         self.db = os.path.join(self.dir, 'pianotrainer.db')
+        self.scores_dir = os.path.join(self.tmp.name, 'miei')
         self.warnings, self.infos = [], []
         self._warn, self._info = server.warn, server.info
         server.warn, server.info = self.warnings.append, self.infos.append
@@ -42,7 +43,7 @@ class Base(unittest.TestCase):
         self.tmp.cleanup()
 
     def start(self, data=None):
-        self.httpd = server.make_server('127.0.0.1', 0, data or self.data)
+        self.httpd = server.make_server('127.0.0.1', 0, data or self.data, scores_dir=self.scores_dir)
         self.base = 'http://127.0.0.1:%d' % self.httpd.server_address[1]
         threading.Thread(target=self.httpd.serve_forever, kwargs={'poll_interval': 0.01}, daemon=True).start()
 
@@ -482,6 +483,7 @@ class MigrationTest(Base):
         self.dir = os.path.join(self.tmp.name, 'sub')
         self.data = os.path.join(self.dir, 'progress.json')
         self.db = os.path.join(self.dir, 'pianotrainer.db')
+        self.scores_dir = os.path.join(self.tmp.name, 'miei')
         self.runs_dir = os.path.join(self.dir, 'runs')
         self.warnings, self.infos = [], []
         self._warn, self._info = server.warn, server.info
@@ -684,7 +686,7 @@ class MigrationTest(Base):
         os.chmod(self.dir, 0o500)
         try:
             with self.assertRaises(SystemExit) as cm:
-                server.make_server('127.0.0.1', 0, self.data)
+                server.make_server('127.0.0.1', 0, self.data, scores_dir=self.scores_dir)
             self.assertIn(self.dir, str(cm.exception))
         finally:
             os.chmod(self.dir, 0o700)
@@ -707,6 +709,288 @@ class MigrationTest(Base):
         self.assertEqual(p['total'], n // 3)
         self.assertEqual(len(p['runs']), 10)
         self.assertEqual(len(self.getj('/api/runs')[1]['ids']), n)
+
+
+def score_xml(beats=3, beat_type=4, title=None, tempo=None, extra='', declaration='<?xml version="1.0" encoding="UTF-8"?>'):
+    """Un MusicXML minimo valido (due battute complete)."""
+    div = 2
+    note = '<note><pitch><step>C</step><octave>4</octave></pitch><duration>%d</duration></note>' % (div * 4 * beats // beat_type)
+    head = '<movement-title>%s</movement-title>' % title if title else ''
+    sound = '<direction><sound tempo="%s"/></direction>' % tempo if tempo else ''
+    return ('%s<score-partwise version="3.1">%s<part-list><score-part id="P1"/></part-list><part id="P1">'
+            '<measure number="1"><attributes><divisions>%d</divisions><time><beats>%d</beats><beat-type>%d</beat-type></time></attributes>%s%s</measure>'
+            '<measure number="2">%s</measure></part>%s</score-partwise>') % (declaration, head, div, beats, beat_type, sound, note, note, extra)
+
+
+class ScoresTest(Base):
+    """Spartiti importati: tabella scores nel DB, file in spartiti/miei (best effort), niente di ciò che arriva dalla pagina si fida."""
+
+    def post_score(self, name='Mia canzone', xml=None, **extra):
+        body = {'name': name, 'xml': score_xml() if xml is None else xml}
+        body.update(extra)
+        return self.post('/api/scores', body)
+
+    def files(self):
+        return sorted(os.listdir(self.scores_dir)) if os.path.isdir(self.scores_dir) else []
+
+    def tree(self):
+        out = []
+        for root, _, names in os.walk(self.tmp.name):
+            out.extend(os.path.join(root, n) for n in names)
+        return sorted(out)
+
+    def test_elenco_vuoto(self):
+        st, body = self.getj('/api/scores')
+        self.assertEqual((st, body), (200, {'scores': []}))
+
+    def test_import_salva_nel_db_e_nel_file(self):
+        xml = score_xml(title='Titolo', tempo=100)
+        st, body, _ = self.post_score('Mia canzone', xml, bpm=72, filename='x.musicxml')
+        self.assertEqual(st, 201)
+        res = json.loads(body)
+        self.assertEqual(res['id'], 'mia-canzone')
+        self.assertEqual({k: res[k] for k in ('name', 'category', 'bpm', 'timeSig', 'beatsPerBar')}, {'name': 'Mia canzone', 'category': 'Miei', 'bpm': 72, 'timeSig': '3/4', 'beatsPerBar': 3})
+        self.assertEqual(res['file'], 'spartiti/miei/mia-canzone.musicxml')
+        with open(os.path.join(self.scores_dir, 'mia-canzone.musicxml'), encoding='utf-8') as f:
+            self.assertEqual(f.read(), xml)
+        st, lst = self.getj('/api/scores')
+        self.assertEqual([s['id'] for s in lst['scores']], ['mia-canzone'])
+        self.assertEqual(lst['scores'][0]['filename'], 'x.musicxml')
+        self.assertNotIn('xml', lst['scores'][0])
+        st, raw, h = self.req('GET', '/api/scores/mia-canzone')
+        self.assertEqual(st, 200)
+        self.assertEqual(raw.decode('utf-8'), xml)
+        self.assertIn('xml', h['Content-Type'])
+        self.assertTrue(h['ETag'])
+        self.assertEqual(self.sql('SELECT id, name, category, bpm FROM scores'), [('mia-canzone', 'Mia canzone', 'Miei', 72)])
+
+    def test_tempo_dal_file_non_dalla_pagina(self):
+        res = json.loads(self.post_score('Sei ottavi', score_xml(6, 8), timeSig='9/9', beatsPerBar=99, category='Esercizi')[1])
+        self.assertEqual((res['timeSig'], res['beatsPerBar'], res['category']), ('6/8', 3, 'Miei'))
+
+    def test_bpm_mancante_dal_file_o_80(self):
+        self.assertEqual(json.loads(self.post_score('A', score_xml(tempo=96))[1])['bpm'], 96)
+        self.assertEqual(json.loads(self.post_score('B', score_xml())[1])['bpm'], 80)
+        self.assertEqual(json.loads(self.post_score('C', score_xml(tempo=500))[1])['bpm'], 160)
+
+    def test_nome_pulito_e_unico_senza_maiuscole(self):
+        self.assertEqual(json.loads(self.post_score('  Mia \t  canzone ')[1])['name'], 'Mia canzone')
+        st, body, _ = self.post_score('MIA CANZONE')
+        self.assertEqual(st, 409)
+        self.assertEqual(json.loads(body)['field'], 'name')
+        self.assertEqual(len(self.getj('/api/scores')[1]['scores']), 1)
+
+    def test_stesso_file_con_nome_diverso_e_rifiutato(self):
+        self.assertEqual(self.post_score('Do re')[0], 201)
+        st, body, _ = self.post_score('Do-re')
+        self.assertEqual(st, 409)
+        self.assertEqual(json.loads(body)['field'], 'name')
+        self.assertEqual(self.files(), ['do-re.json', 'do-re.musicxml'])
+
+    def test_nomi_non_validi(self):
+        for name in (None, '', '   ', '\x00\x01', '...', 'x' * 81, 5, ['a']):
+            st, body, _ = self.post('/api/scores', {'name': name, 'xml': score_xml()})
+            self.assertEqual(st, 400, repr(name))
+            self.assertIn('error', json.loads(body))
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM scores'), [(0,)])
+
+    def test_bpm_non_valido(self):
+        for bpm in (39, 161, 'veloce', True, [1]):
+            self.assertEqual(self.post_score('B%s' % hash(str(bpm)), bpm=bpm)[0], 400, repr(bpm))
+
+    def test_slug_non_esce_dalla_cartella(self):
+        before = self.tree()
+        names = ['../../etc/passwd', '..', '../x', 'a/b\\c', '/abs/path', 'C:\\win', '%2e%2e%2f', 'x\x00y', '.hidden', 'a b.musicxml']
+        for i, name in enumerate(names):
+            st, body, _ = self.post_score(name)
+            if st == 400:
+                continue
+            self.assertEqual(st, 201, name)
+            self.assertRegex(json.loads(body)['id'], r'^[a-z0-9]+(-[a-z0-9]+)*$')
+        for f in self.files():
+            self.assertRegex(f, r'^[a-z0-9]+(-[a-z0-9]+)*\.(musicxml|json)$')
+        new = set(self.tree()) - set(before)
+        self.assertTrue(all(os.path.dirname(p) == self.scores_dir for p in new if not p.startswith(self.dir)), new)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, 'etc')))
+        self.assertFalse(os.path.exists('/etc/passwd.musicxml'))
+
+    def test_slug_di_nomi_con_accenti_e_solo_simboli(self):
+        self.assertEqual(json.loads(self.post_score('È più bello, già: ñandú!')[1])['id'], 'e-piu-bello-gia-nandu')
+        res = json.loads(self.post_score('日本語の曲')[1])
+        self.assertRegex(res['id'], r'^spartito-[0-9a-f]{8}$')
+        self.assertEqual(res['name'], '日本語の曲')
+        long = json.loads(self.post_score('a' * 70 + ' b')[1])
+        self.assertLessEqual(len(long['id']), 70)
+
+    def test_id_non_valido_nelle_rotte(self):
+        for bad in ('..', '%2e%2e', '..%2f..%2fetc%2fpasswd', 'A', 'a_b', 'a--b', '-a', 'a-', 'x' * 100, 'a%00b', 'a.musicxml'):
+            self.assertEqual(self.req('GET', '/api/scores/' + bad)[0], 400, bad)
+            self.assertEqual(self.req('DELETE', '/api/scores/' + bad)[0], 400, bad)
+        self.assertEqual(self.req('GET', '/api/scores/non-esiste')[0], 404)
+
+    def test_xml_non_valido(self):
+        cases = {
+            'rotto': '<score-partwise><part></score-partwise>',
+            'non xml': 'ciao',
+            'vuoto': '',
+            'altra radice': '<html><body/></html>',
+            'timewise': '<score-timewise><part id="P1"/></score-timewise>',
+            'senza tempo': '<score-partwise><part id="P1"><measure number="1"/></part></score-partwise>',
+            'tempo a metà': score_xml(5, 8),
+            'utf-16': score_xml().replace('UTF-8', 'UTF-16'),
+        }
+        for label, xml in cases.items():
+            st, body, _ = self.post_score('Prova ' + label.replace(' ', ''), xml)
+            self.assertEqual(st, 400, label)
+            self.assertIn('error', json.loads(body), label)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM scores'), [(0,)])
+        self.assertEqual(self.files(), [])
+
+    def test_xml_non_stringa(self):
+        for v in (None, 5, ['x'], {'a': 1}):
+            self.assertEqual(self.post('/api/scores', {'name': 'X', 'xml': v})[0], 400)
+
+    def test_doctype_ed_entity_rifiutati(self):
+        pub = '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">'
+        bomb = '<!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;">]>'
+        xxe = '<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]>'
+        for label, decl in (('pubblico', pub), ('bomba', bomb), ('xxe', xxe), ('minuscolo', pub.lower())):
+            xml = score_xml(declaration='<?xml version="1.0"?>' + decl)
+            st, body, _ = self.post_score('Doctype ' + label, xml)
+            self.assertEqual(st, 400, label)
+            self.assertRegex(json.loads(body)['error'], r'DOCTYPE|ENTITY')
+        st, _, _ = self.post_score('In commento', score_xml(extra='<!-- <!ENTITY a "b"> -->'))
+        self.assertEqual(st, 400)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM scores'), [(0,)])
+
+    def test_troppo_grande(self):
+        big = score_xml(extra='<!--' + 'x' * (server.MAX_SCORE_BYTES + 10) + '-->')
+        st, body, _ = self.post_score('Grande', big)
+        self.assertEqual(st, 413)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM scores'), [(0,)])
+        ok = score_xml(extra='<!--' + 'x' * (server.MAX_SCORE_BYTES - 5000) + '-->')
+        self.assertEqual(self.post_score('Quasi', ok)[0], 201)
+
+    def test_corpo_non_oggetto(self):
+        self.assertEqual(self.post('/api/scores', raw=b'[1,2]')[0], 400)
+        self.assertEqual(self.post('/api/scores', raw=b'non json')[0], 400)
+
+    def test_elimina_toglie_db_e_file_ma_non_progressi_e_prove(self):
+        self.assertEqual(self.post_score('Da togliere')[0], 201)
+        rid = rid_at(1)
+        self.assertEqual(self.put_run(rid, self.run_obj(1, score='Da togliere'))[0], 201)
+        self.assertEqual(self.put({'records': {'wait|Da togliere': {'percent': 90}}}, self.req('GET', '/api/progress')[2]['ETag'])[0], 200)
+        self.assertEqual(self.files(), ['da-togliere.json', 'da-togliere.musicxml'])
+        st, _, _ = self.req('DELETE', '/api/scores/da-togliere')
+        self.assertEqual(st, 200)
+        self.assertEqual(self.files(), [])
+        self.assertEqual(self.getj('/api/scores')[1], {'scores': []})
+        self.assertEqual(self.req('GET', '/api/scores/da-togliere')[0], 404)
+        self.assertEqual(self.req('DELETE', '/api/scores/da-togliere')[0], 404)
+        self.assertEqual(self.getj('/api/runs')[1]['ids'], [rid], 'le prove restano')
+        self.assertIn('Da togliere', json.dumps(self.getj('/api/progress')[1]), 'i progressi restano')
+        # lo stesso nome si può importare di nuovo
+        self.assertEqual(self.post_score('Da togliere')[0], 201)
+
+    def test_dopo_il_riavvio_il_db_comanda(self):
+        self.assertEqual(self.post_score('Resta', bpm=66)[0], 201)
+        for f in self.files():
+            os.remove(os.path.join(self.scores_dir, f))
+        self.restart()
+        lst = self.getj('/api/scores')[1]['scores']
+        self.assertEqual([(s['id'], s['bpm']) for s in lst], [('resta', 66)])
+        self.assertEqual(self.req('GET', '/api/scores/resta')[0], 200)
+
+    def test_cartella_non_scrivibile_il_db_basta(self):
+        with open(self.scores_dir, 'w') as f:
+            f.write('sono un file, non una cartella')
+        st, body, _ = self.post_score('Solo db')
+        self.assertEqual(st, 201)
+        res = json.loads(body)
+        self.assertIsNone(res['file'])
+        self.assertTrue(res['fileError'])
+        self.assertEqual(self.req('GET', '/api/scores/solo-db')[0], 200)
+        self.assertEqual(self.req('DELETE', '/api/scores/solo-db')[0], 200)
+        self.assertEqual(self.getj('/api/scores')[1], {'scores': []})
+
+    def test_file_gia_presente_non_si_sovrascrive(self):
+        os.makedirs(self.scores_dir)
+        path = os.path.join(self.scores_dir, 'mia-canzone.musicxml')
+        with open(path, 'w') as f:
+            f.write('contenuto di un altro')
+        # il file senza nome valido non entra nel DB (vedi import all'avvio): qui è arrivato dopo l'avvio
+        st, body, _ = self.post_score('Mia canzone')
+        self.assertEqual(st, 409)
+        self.assertEqual(json.loads(body)['field'], 'file')
+        with open(path) as f:
+            self.assertEqual(f.read(), 'contenuto di un altro')
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM scores'), [(0,)])
+
+    def test_import_all_avvio_dai_file(self):
+        os.makedirs(self.scores_dir)
+        def w(n, s):
+            with open(os.path.join(self.scores_dir, n), 'w', encoding='utf-8') as f:
+                f.write(s)
+        w('con-titolo.musicxml', score_xml(title='Titolo dal file', tempo=90))
+        w('senza-titolo.musicxml', score_xml())
+        w('con-sidecar.musicxml', score_xml(title='Altro'))
+        w('con-sidecar.json', json.dumps({'name': 'Nome scelto', 'bpm': 55, 'category': 'Esercizi'}))
+        w('rotto.musicxml', '<score-partwise><part>')
+        w('Nome Sbagliato.musicxml', score_xml())
+        w('doctype.musicxml', score_xml(declaration='<!DOCTYPE a [<!ENTITY x "y">]>'))
+        w('note.txt', 'ignorato')
+        w('.gitkeep', '')
+        os.symlink('/etc/hostname', os.path.join(self.scores_dir, 'link.musicxml'))
+        self.restart()
+        lst = {s['id']: s for s in self.getj('/api/scores')[1]['scores']}
+        self.assertEqual(sorted(lst), ['con-sidecar', 'con-titolo', 'senza-titolo'])
+        self.assertEqual((lst['con-titolo']['name'], lst['con-titolo']['bpm']), ('Titolo dal file', 90))
+        self.assertEqual((lst['senza-titolo']['name'], lst['senza-titolo']['bpm']), ('senza titolo', 80))
+        self.assertEqual((lst['con-sidecar']['name'], lst['con-sidecar']['bpm'], lst['con-sidecar']['category']), ('Nome scelto', 55, 'Miei'))
+        self.assertTrue(any('rotto' in m for m in self.warnings))
+        self.assertTrue(any('doctype' in m.lower() for m in self.warnings))
+        self.assertTrue(any('link' in m for m in self.warnings))
+        self.assertEqual(self.req('GET', '/api/scores/con-titolo')[2]['ETag'], self.req('GET', '/api/scores/con-titolo')[2]['ETag'])
+        # idempotente e senza sovrascrivere ciò che il DB ha già
+        con = sqlite3.connect(self.db)
+        con.execute("UPDATE scores SET bpm = 123 WHERE id = 'con-titolo'")
+        con.commit()
+        con.close()
+        self.restart()
+        lst2 = self.getj('/api/scores')[1]['scores']
+        self.assertEqual(len(lst2), 3)
+        self.assertEqual([s['bpm'] for s in lst2 if s['id'] == 'con-titolo'], [123])
+
+    def test_import_all_avvio_nome_gia_usato_non_perde_nessuno(self):
+        self.assertEqual(self.post_score('Brano')[0], 201)
+        os.makedirs(self.scores_dir, exist_ok=True)
+        with open(os.path.join(self.scores_dir, 'altro.musicxml'), 'w', encoding='utf-8') as f:
+            f.write(score_xml(title='brano'))
+        self.restart()
+        names = sorted(s['name'] for s in self.getj('/api/scores')[1]['scores'])
+        self.assertEqual(len(names), 2)
+        self.assertEqual(len({n.lower() for n in names}), 2)
+
+    @unittest.skipIf(os.geteuid() == 0, 'root scrive ovunque')
+    def test_file_non_cancellabile_non_risorge_al_riavvio(self):
+        self.assertEqual(self.post_score('Ostinato')[0], 201)
+        os.chmod(self.scores_dir, 0o500)
+        try:
+            self.assertEqual(self.req('DELETE', '/api/scores/ostinato')[0], 200)
+            self.assertTrue(os.path.exists(os.path.join(self.scores_dir, 'ostinato.musicxml')))
+            self.restart()
+            self.assertEqual(self.getj('/api/scores')[1], {'scores': []})
+        finally:
+            os.chmod(self.scores_dir, 0o700)
+        # se si importa di nuovo lo stesso nome, il file lasciato indietro si sostituisce (l'utente l'aveva eliminato)
+        st, body, _ = self.post_score('Ostinato', score_xml(title='Nuovo'))
+        self.assertEqual(st, 201)
+        with open(os.path.join(self.scores_dir, 'ostinato.musicxml'), encoding='utf-8') as f:
+            self.assertIn('Nuovo', f.read())
+
+    def test_metodi_non_permessi(self):
+        self.assertEqual(self.req('PUT', '/api/scores/x', b'{}')[0], 404)
+        self.assertEqual(self.post('/api/scores/x', {})[0], 405)
 
 
 if __name__ == '__main__':

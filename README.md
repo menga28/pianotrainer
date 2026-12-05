@@ -28,6 +28,7 @@ Elenco di tutto ciò che Pianotrainer fa oggi (la spiegazione per chi suona è n
   - Spartiti MusicXML (OSMD) e `score` (VexFlow), 21 spartiti per livello (Esercizi, Principiante, Intermedio, Avanzato) con il nome mostrato nella sezione.
   - Nomi delle note in lettere e sillabe, bemolli o diesis secondo la tonalità, travi e legature colorate, cursore e pallini in sincrono col click.
   - «Più informazioni»: clic su note, accordi, battute, chiavi, armatura, tempo e dinamiche per spiegazioni.
+  - **Importa spartito**: il quadratino «+» accanto alla scheda Guida carica un tuo MusicXML (`.musicxml`, `.xml`, `.mxl`), lo controlla (battute complete, un tempo, uno strumento con uno o due righi, una voce per rigo), chiede nome e BPM e lo mette nella categoria «Miei» del menu; si elimina con «Elimina» (conferma «Sì, elimina»). Serve il server (`python3 server.py`).
 - **Risultati**
   - Punteggio e stelle (1-3), record per spartito e modalità, stelle nel menu.
   - Progressi (serie, obiettivo della settimana, miglior risultato, grafico con fasce a stelle e righe per giorni/settimane/mesi).
@@ -38,6 +39,7 @@ Elenco di tutto ciò che Pianotrainer fa oggi (la spiegazione per chi suona è n
 - **Lingua**: pulsante con la bandiera in alto a destra, sopra le schede; per ora solo italiano, la struttura (`LANGS` in `index.html`) è pronta per altre lingue ma i testi non sono ancora traducibili (vedi `SOSPESI.md`).
 - **Dati e server**
   - Impostazioni salvate nel browser; progressi e prove su browser (localStorage, IndexedDB) e, col server, in SQLite (`data/pianotrainer.db`) con sincronizzazione tra macchine.
+  - Spartiti importati: nel database del server (tabella `scores`) e come file in `spartiti/miei/` (all'avvio i file mancanti rientrano nel database).
   - Funziona offline (librerie in `vendor/`), anche con Docker (codice montato, modifiche visibili con un ricarico).
 
 ## Dettaglio
@@ -68,18 +70,20 @@ Elenco di tutto ciò che Pianotrainer fa oggi (la spiegazione per chi suona è n
 
 ## Aggiungere spartiti
 
-Gli spartiti non sono caricati dall'utente né tenuti in un database: l'elenco è l'array `SPARTITI` di `index.html`, versionato con git (le sole cose salvate nel browser sono le impostazioni). La lista a discesa «Spartito» li raggruppa per `category`: `Esercizi`, `Principiante`, `Intermedio`, `Avanzato` (elenco e ordine in `SCORE_CATEGORIES` di `trainer.js`; le categorie senza spartiti non compaiono, una categoria scritta male dà errore). Ogni voce ha `name`, `category`, `timeSig`, `beatsPerBar`, `bpm` e uno di questi due formati:
+Due vie. **Dalla pagina** (`+` accanto alla scheda Guida): si importa un MusicXML nella categoria «Miei», senza toccare il codice (vedi «Importare uno spartito» sotto). **Nel codice**: gli spartiti inclusi sono l'array `SPARTITI` di `index.html`, versionato con git. La lista a discesa «Spartito» li raggruppa per `category`: `Esercizi`, `Principiante`, `Intermedio`, `Avanzato`, `Miei` (quest'ultima solo per gli importati; elenco e ordine in `SCORE_CATEGORIES` di `trainer.js`; le categorie senza spartiti non compaiono, una categoria scritta male dà errore). Ogni voce ha `name`, `category`, `timeSig`, `beatsPerBar`, `bpm` e uno di questi due formati:
 
 - **`xml`** (consigliato): percorso di un file MusicXML in `spartiti/` (es. esportato da MuseScore). Lo spartito, le diteggiature e le note da suonare vengono letti dal file e disegnati da OSMD. Servono la pagina servita da `localhost` (il file viene scaricato con `fetch`) e un solo strumento, con uno o due righi (destra e sinistra). Non provati: più voci sullo stesso rigo, catene di legature, brani lunghi. Per un'impaginazione ordinata metti `<print new-system="yes"/>` all'inizio della battuta che apre ogni riga (senza, OSMD decide da solo) e la barra finale `light-heavy` sull'ultima battuta; dettagli in `docs/claude/spartiti-osmd.md`.
 - **`score`** (per provare in fretta, disegnato con VexFlow): note `g4/q` (q semiminima, 8 croma, h minima, w semibreve, `.` puntata, `r` pausa), battute separate da `|`; facoltativo `bass` (il rigo del basso: stesse battute e stessa durata di `score`). Un accordo è una nota con più altezze unite da `+`: `c3+e3+g3/h` (ordinate dalla più grave; una `r` non si può unire).
 
 **Spartiti inclusi, per categoria.** Esercizi: Scala di C; Pentascala di Do (mano destra e sinistra); Salti di terza in Do; Scale di Sol maggiore e La minore armonica; Arpeggio di Do; Scala di Do a due ottave; Hanon n. 1 (prime battute). Principiante: Fra Martino; Twinkle Twinkle Little Star; Au clair de la lune; Inno alla gioia; Mouse in the House (con accordi). Intermedio: Canone di Pachelbel (semplificato); Greensleeves; Minuetto in Sol (Petzold); Per Elisa (tema, scritta in 3/4). Avanzato: Gymnopédie n. 1 (tema); Preludio in Do BWV 846 (battute 1-8); Invenzione n. 1 BWV 772 (battute 1-8). Fonti, semplificazioni e licenze: `docs/claude/esercizi.md`. `beatsPerBar` deve essere un intero (quarti per battuta): il 6/8 si conta in 3, il 3/8 non è supportato, l'anacrusi va scritta come battuta con pause.
 
+**Importare uno spartito (categoria «Miei»).** Il pulsante «+» nella barra delle schede (attivo solo con `python3 server.py` o Docker, non con `python3 -m http.server`) apre la procedura: scegli un file `.musicxml`/`.xml` (o `.mxl`, il formato compresso di MuseScore, se il browser ha `DecompressionStream`); la pagina lo controlla con gli stessi criteri dei file in `spartiti/` (battute complete, anche la prima: niente anacrusi; un solo tempo in chiave con un numero intero di quarti; un solo strumento con uno o due righi; una voce per rigo; niente ritornelli, abbellimenti, percussioni) e con una prova di lettura di OSMD, poi mostra un riepilogo (battute, tempo, righi, note da suonare) e chiede nome (unico tra tutti gli spartiti, interni e importati) e BPM di partenza (proposto da `<sound tempo>`, altrimenti 80). Se qualcosa non va, la pagina elenca i motivi e non salva niente. Il server salva lo spartito nel database (tabella `scores`) e, se la cartella è scrivibile, come file `spartiti/miei/<nome>.musicxml` (più un `.json` con nome e BPM); all'avvio importa nel database i file di `spartiti/miei/` che mancano, così un clone della repo li ritrova. Il server non si fida della pagina: limite di 2 MB, XML ben formato, nessun `<!DOCTYPE`/`<!ENTITY`, nome del file ricavato dal server. Eliminare uno spartito importato toglie database e file; progressi e prove restano. Con Docker la cartella `spartiti/miei` è montata in lettura/scrittura (`docker-compose.yml`). Dettaglio: `docs/claude/importa-spartiti.md`.
+
 **Fonti e licenze.** I brani sono di autori morti da oltre 70 anni o tradizionali. Le note sono state lette da stampe di Mutopia in pubblico dominio, con una eccezione: l'«Invenzione n. 1» di Bach (BWV 772, battute 1-8) è stata letta dalla stampa di J. Covey su Mutopia, licenza CC BY-SA 3.0 (la musica è di Bach; non si copiano testo né impaginazione dell'edizione). Dettagli in `docs/claude/esercizi.md`.
 
 ## Test
 
-La logica (`trainer.js`) è pura: `node test.js`; il server: `python3 test_server.py` (sul mini PC senza node: `docker run --rm -v ~/pianotrainer:/app:ro -w /app node:22-alpine node test.js`).
+La logica (`trainer.js`, compresi i controlli dell'import) è pura: `node test.js`; il server (compresa l'API `/api/scores`): `python3 test_server.py` (sul mini PC senza node: `docker run --rm -v ~/pianotrainer:/app:ro -w /app node:22-alpine node test.js`).
 
 `vendor/vexflow.js` è VexFlow 4.2.5 (MIT) scaricato da jsDelivr, per funzionare offline.
 

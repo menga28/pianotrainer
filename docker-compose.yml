@@ -15,3 +15,6 @@ services:
       # (nuovo inode) e un montaggio di file resterebbe sul vecchio. Il server non pubblica .git, data/ né gli script Python. server.py si legge solo
       # all'avvio: dopo averlo modificato serve `docker compose restart`.
       - .:/app:ro,z
+      # Eccezione in lettura/scrittura (dopo quello :ro, che altrimenti vincerebbe): qui il server salva i file degli spartiti importati con il «+». Se la cartella non è
+      # scrivibile l'import riesce lo stesso nel database (data/), manca solo la copia come file.
+      - ./spartiti/miei:/app/spartiti/miei:z
