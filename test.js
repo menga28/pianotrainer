@@ -1427,4 +1427,82 @@ const at = (i) => 10000 + targets[i].beat * 1000;
   }
 }
 
+// --- file in spartiti/ e voci di SPARTITI (index.html): battute complete, tempo coerente con la voce, una voce per rigo, categorie popolate
+{
+  const fs = require('fs'), path = require('path');
+  // Legge le battute di un MusicXML scritto come quelli di spartiti/ (un rigo = una voce; accordi con <chord/>; backup/forward ammessi).
+  function readXml(xml) {
+    const one = (re, what) => { const m = xml.match(re); if (!m) throw new Error('manca ' + what); return +m[1]; };
+    const divisions = one(/<divisions>(\d+)<\/divisions>/, 'divisions'), beats = one(/<beats>(\d+)<\/beats>/, 'beats'), beatType = one(/<beat-type>(\d+)<\/beat-type>/, 'beat-type');
+    const STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+    const bars = [...xml.matchAll(/<measure\b[^>]*\bnumber="(\d+)"[^>]*>([\s\S]*?)<\/measure>/g)].map((m) => {
+      const sums = {}, notes = [];
+      for (const e of m[2].matchAll(/<note\b[\s\S]*?<\/note>/g)) {
+        const t = e[0], tag = (n) => (t.match(new RegExp(`<${n}>(-?\\d+)</${n}>`)) || [])[1];
+        const key = `${tag('staff') || 1}:${tag('voice') || 1}`, chord = /<chord\s*\/>/.test(t);
+        if (!chord) sums[key] = (sums[key] || 0) + Number(tag('duration'));
+        const p = t.match(/<step>([A-G])<\/step>(?:<alter>(-?\d)<\/alter>)?<octave>(\d)<\/octave>/);
+        notes.push({ staff: Number(tag('staff') || 1), rest: /<rest\b/.test(t), chord, midi: p ? 12 * (Number(p[3]) + 1) + STEP[p[1]] + Number(p[2] || 0) : null });
+      }
+      return { number: Number(m[1]), sums, notes, final: /<bar-style>light-heavy<\/bar-style>/.test(m[2]), newSystem: /<print\b[^>]*new-system="yes"/.test(m[2]) };
+    });
+    return { divisions, beats, beatType, barLen: (divisions * 4 * beats) / beatType, bars };
+  }
+  // Problemi di un file: stringhe, vuoto se tutto torna.
+  function xmlProblems(xml) {
+    const r = readXml(xml), out = [], voices = {};
+    if (!r.bars.length) return ['nessuna battuta'];
+    r.bars.forEach((b, i) => {
+      if (b.number !== i + 1) out.push(`battuta ${i + 1}: numero ${b.number}`);
+      const ks = Object.keys(b.sums);
+      if (!ks.length) out.push(`battuta ${b.number}: vuota`);
+      ks.forEach((k) => {
+        if (b.sums[k] !== r.barLen) out.push(`battuta ${b.number}, rigo:voce ${k}: dura ${b.sums[k]} invece di ${r.barLen}`);
+        const [st, vo] = k.split(':');
+        (voices[st] = voices[st] || new Set()).add(vo);
+      });
+      b.notes.filter((n) => n.midi !== null && (n.midi < 21 || n.midi > 108)).forEach((n) => out.push(`battuta ${b.number}: nota fuori dal pianoforte (${n.midi})`));
+    });
+    Object.entries(voices).forEach(([st, v]) => { if (v.size > 1) out.push(`rigo ${st}: più voci (${[...v].join(', ')})`); });
+    if (!r.bars[r.bars.length - 1].final) out.push('manca la barra finale light-heavy sull\'ultima battuta');
+    if (!r.bars.some((b) => b.notes.some((n) => !n.rest))) out.push('nessuna nota da suonare');
+    return out;
+  }
+
+  // il controllo stesso: battute lunghe o corte, più voci su un rigo, barra finale mancante
+  const mk = (bars, extra = '') => `<score-partwise><part id="P1">${bars.map((b, i) => `<measure number="${i + 1}">${i ? '' : '<attributes><divisions>2</divisions><time><beats>3</beats><beat-type>4</beat-type></time></attributes>'}${b}${i === bars.length - 1 ? extra : ''}</measure>`).join('')}</part></score-partwise>`;
+  const nt = (d, v = 1, chord = false) => `<note>${chord ? '<chord/>' : ''}<pitch><step>C</step><octave>4</octave></pitch><duration>${d}</duration><voice>${v}</voice></note>`;
+  const fin = '<barline location="right"><bar-style>light-heavy</bar-style></barline>';
+  assert.deepStrictEqual(xmlProblems(mk([nt(2) + nt(2) + nt(2), nt(6, 1) + nt(6, 1, true)], fin)), []);
+  assert.match(xmlProblems(mk([nt(2) + nt(2) + nt(2), nt(2) + nt(2)], fin)).join(), /battuta 2.*dura 4 invece di 6/);
+  assert.match(xmlProblems(mk([nt(6) + '<backup><duration>6</duration></backup>' + nt(6, 2)], fin)).join(), /più voci/);
+  assert.match(xmlProblems(mk([nt(6)])).join(), /barra finale/);
+
+  const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const src = html.match(/const SPARTITI = (\[[\s\S]*?\n\]);/);
+  assert.ok(src, 'SPARTITI non trovato in index.html');
+  const spartiti = new Function('return ' + src[1])();
+  assert.strictEqual(new Set(spartiti.map((s) => s.name)).size, spartiti.length, 'nomi di spartiti doppi');
+  T.groupByCategory(spartiti);
+
+  // ogni categoria ha almeno 3 spartiti
+  T.SCORE_CATEGORIES.forEach((c) => assert.ok(spartiti.filter((s) => s.category === c).length >= 3, `categoria ${c}: meno di 3 spartiti`));
+
+  const used = new Set();
+  spartiti.filter((s) => s.xml).forEach((s) => {
+    assert.ok(s.xml.startsWith('spartiti/') && s.xml.endsWith('.musicxml'), `${s.name}: percorso ${s.xml}`);
+    assert.ok(!used.has(s.xml), `${s.name}: file già usato da un altro spartito`);
+    used.add(s.xml);
+    const xml = fs.readFileSync(path.join(__dirname, s.xml), 'utf8'), r = readXml(xml);
+    assert.deepStrictEqual(xmlProblems(xml), [], `${s.name} (${s.xml})`);
+    assert.strictEqual(s.timeSig, `${r.beats}/${r.beatType}`, `${s.name}: tempo in chiave diverso dal file`);
+    const bpb = (r.beats * 4) / r.beatType;
+    assert.ok(Number.isInteger(bpb) && bpb >= 1 && bpb <= 16, `${s.name}: battuta di ${bpb} quarti, la pagina vuole un numero intero di battiti`);
+    assert.strictEqual(s.beatsPerBar, bpb, `${s.name}: beatsPerBar diverso dal file`);
+    assert.ok(Number.isInteger(s.bpm) && s.bpm >= 20 && s.bpm <= 240, `${s.name}: bpm ${s.bpm}`);
+  });
+  // nessun file in spartiti/ senza voce in SPARTITI
+  fs.readdirSync(path.join(__dirname, 'spartiti')).filter((f) => f.endsWith('.musicxml')).forEach((f) => assert.ok(used.has('spartiti/' + f), `spartiti/${f} non è in SPARTITI`));
+}
+
 console.log('tutti i test passati');

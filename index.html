@@ -421,9 +421,31 @@ const COLORS = { ok: '#00a040', early: '#ff8f00', late: '#8e24aa', missed: '#d50
 // Per aggiungere un esercizio basta una voce: note "g4/q" (q=semiminima, 8=croma, h=minima, w=semibreve, "." puntata, r=pausa), battute separate da |.
 // Campo facoltativo bass: il rigo del basso (mano sinistra), stesse battute di score; un accordo è "c3+e3+g3/h" e va suonato con le tre note entro 80 ms.
 const SPARTITI = [
+  { name: 'Scala di C', category: 'Esercizi', xml: 'spartiti/scala-di-c.musicxml', timeSig: '2/4', beatsPerBar: 2, bpm: 60 },
+  { name: 'Pentascala di Do, mano destra', category: 'Esercizi', xml: 'spartiti/pentascala-do-destra.musicxml', timeSig: '4/4', beatsPerBar: 4, bpm: 60 },
+  { name: 'Pentascala di Do, mano sinistra', category: 'Esercizi', xml: 'spartiti/pentascala-do-sinistra.musicxml', timeSig: '4/4', beatsPerBar: 4, bpm: 60 },
+  { name: 'Salti di terza in Do', category: 'Esercizi', xml: 'spartiti/terze-in-do.musicxml', timeSig: '4/4', beatsPerBar: 4, bpm: 60 },
+  { name: 'Scala di Sol maggiore', category: 'Esercizi', xml: 'spartiti/scala-di-sol.musicxml', timeSig: '4/4', beatsPerBar: 4, bpm: 60 },
+  { name: 'Scala di La minore armonica', category: 'Esercizi', xml: 'spartiti/scala-la-minore.musicxml', timeSig: '4/4', beatsPerBar: 4, bpm: 60 },
+  { name: 'Arpeggio di Do maggiore', category: 'Esercizi', xml: 'spartiti/arpeggio-di-do.musicxml', timeSig: '4/4', beatsPerBar: 4, bpm: 60 },
+  { name: 'Scala di Do, due ottave', category: 'Esercizi', xml: 'spartiti/scala-di-do-due-ottave.musicxml', timeSig: '4/4', beatsPerBar: 4, bpm: 60 },
+  //TODO: i bpm di partenza sono scelti da me e non provati con la pianola vera; il Preludio ha la mano sinistra scritta in una sola voce (nell'originale Do e Mi sono due voci con note tenute); sugli spartiti con semicrome fitte (Hanon, Preludio, Invenzione) i nomi sotto le note si toccano a 1100px e a 390px sono minuscoli (leggibili ma stretti), vedi docs/claude/esercizi.md
+  { name: 'Hanon n. 1 (prime battute)', category: 'Esercizi', xml: 'spartiti/hanon-1.musicxml', timeSig: '4/4', beatsPerBar: 4, bpm: 50 },
+  { name: 'Fra Martino (Frère Jacques)', category: 'Principiante', xml: 'spartiti/fra-martino.musicxml', timeSig: '4/4', beatsPerBar: 4, bpm: 80 },
+  { name: 'Twinkle Twinkle Little Star', category: 'Principiante', xml: 'spartiti/twinkle-twinkle.musicxml', timeSig: '4/4', beatsPerBar: 4, bpm: 80 },
+  { name: 'Au clair de la lune', category: 'Principiante', xml: 'spartiti/au-clair-de-la-lune.musicxml', timeSig: '4/4', beatsPerBar: 4, bpm: 80 },
+  { name: 'Inno alla gioia (Beethoven)', category: 'Principiante', xml: 'spartiti/inno-alla-gioia.musicxml', timeSig: '4/4', beatsPerBar: 4, bpm: 80 },
   //TODO: l'accordo del basso è C3 E3 G3 = MIDI 48/52/55 (notazione scientifica, come il resto); se la lezione usa la convenzione Yamaha (C3 = Do centrale) sarebbe C4 E4 G4: da chiarire con la lezione e provare con la Q49
   { name: 'Mouse in the House (con accordi)', category: 'Principiante', xml: 'spartiti/dalla-foto.musicxml', timeSig: '2/4', beatsPerBar: 2, bpm: 60 },
-  { name: 'Scala di C', category: 'Esercizi', xml: 'spartiti/scala-di-c.musicxml', timeSig: '2/4', beatsPerBar: 2, bpm: 60 },
+  { name: 'Canone di Pachelbel (semplificato)', category: 'Intermedio', xml: 'spartiti/canone-di-pachelbel.musicxml', timeSig: '4/4', beatsPerBar: 4, bpm: 60 },
+  //TODO: Greensleeves (6/8) e Per Elisa (3/8 scritto in 3/4) sono contati in quarti: la pagina vuole un numero intero di battiti per battuta (beatsPerBar), quindi il 6/8 ha 3 click a battuta (non 2 col dotted) e la battuta d'attacco è scritta con pause; da decidere se supportare battiti puntati e anacrusi
+  { name: 'Greensleeves', category: 'Intermedio', xml: 'spartiti/greensleeves.musicxml', timeSig: '6/8', beatsPerBar: 3, bpm: 80 },
+  { name: 'Minuetto in Sol (Petzold, prima parte)', category: 'Intermedio', xml: 'spartiti/minuetto-in-sol.musicxml', timeSig: '3/4', beatsPerBar: 3, bpm: 80 },
+  { name: 'Per Elisa (tema, in 3/4)', category: 'Intermedio', xml: 'spartiti/fur-elise-tema.musicxml', timeSig: '3/4', beatsPerBar: 3, bpm: 60 },
+  //TODO: nel Minuetto e nella Gymnopédie la sigla dell'accordo di sinistra (G, Bm) cade tra i righi e a volte copre il nome di una nota della melodia sullo stesso battito: da sistemare in osmdBoxes/etichette
+  { name: 'Gymnopédie n. 1 (tema)', category: 'Avanzato', xml: 'spartiti/gymnopedie-1-tema.musicxml', timeSig: '3/4', beatsPerBar: 3, bpm: 60 },
+  { name: 'Preludio in Do BWV 846 (battute 1-8)', category: 'Avanzato', xml: 'spartiti/preludio-bwv846.musicxml', timeSig: '4/4', beatsPerBar: 4, bpm: 50 },
+  { name: 'Invenzione n. 1 BWV 772 (battute 1-8)', category: 'Avanzato', xml: 'spartiti/invenzione-1-bwv772.musicxml', timeSig: '4/4', beatsPerBar: 4, bpm: 50 },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -503,7 +525,7 @@ function osmdBoxes(svg, nMeasures, nStaves) {
   return boxes;
 }
 
-//TODO: timeSig, beatsPerBar e bpm restano quelli della voce di SPARTITI e non sono confrontati con quelli del file MusicXML: se non coincidono i battiti e il metronomo sono sbagliati senza avvisi
+//TODO: timeSig e beatsPerBar della voce di SPARTITI sono confrontati con il file MusicXML solo da test.js (per i file di spartiti/), non a runtime: un file caricato da altrove con un tempo diverso darebbe battiti e metronomo sbagliati senza avvisi; il bpm non è confrontabile (il file non lo dice)
 async function loadOsmd(entry, seq) {
   const res = await fetch(entry.xml);
   if (!res.ok) throw new Error(`${entry.xml}: risposta ${res.status}`);
