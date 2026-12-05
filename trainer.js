@@ -4,6 +4,8 @@
 
   const NAMES_IT = ['Do', 'Do#', 'Re', 'Re#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'La#', 'Si'];
   const NAMES_EN = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const NAMES_IT_FLAT = ['Do', 'Reb', 'Re', 'Mib', 'Mi', 'Fa', 'Solb', 'Sol', 'Lab', 'La', 'Sib', 'Si'];
+  const NAMES_EN_FLAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
   const STEP = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
   // Durate delle note, dalla più lunga: id = quello dei token ("c4/h"), beats in semiminime (un battito in 4/4); ognuna è la metà della precedente.
   const DURATIONS = [
@@ -15,12 +17,25 @@
   ];
   const BEATS = Object.fromEntries(DURATIONS.map((d) => [d.id, d.beats]));
 
-  function noteName(midi) {
-    return NAMES_EN[midi % 12] + (Math.floor(midi / 12) - 1);
+  // Senza preferenza i tasti neri hanno il diesis (C#4); con pref === 'b' il bemolle (Db4). Solo l'argomento esattamente 'b' conta: `midis.map(noteName)` passa l'indice come secondo argomento.
+  // Senza contesto di tonalità non si sa quale dei due nomi sia giusto: i chiamanti che hanno la tonalità o l'accordo usano noteNameIn / spellChord (in fondo, blocco Teoria).
+  function noteName(midi, pref) {
+    return (pref === 'b' ? NAMES_EN_FLAT : NAMES_EN)[midi % 12] + (Math.floor(midi / 12) - 1);
   }
 
-  function noteNameIt(midi) {
-    return NAMES_IT[midi % 12] + (Math.floor(midi / 12) - 1);
+  function noteNameIt(midi, pref) {
+    return (pref === 'b' ? NAMES_IT_FLAT : NAMES_IT)[midi % 12] + (Math.floor(midi / 12) - 1);
+  }
+
+  // Tasto nero con entrambi i nomi, l'ottava una volta sola: "C#/Db4"; tasto bianco: il suo nome ("C4").
+  function noteNameBoth(midi) {
+    const a = noteName(midi), b = noteName(midi, 'b');
+    return a === b ? a : a.replace(/-?\d+$/, '') + '/' + b;
+  }
+
+  function noteNameItBoth(midi) {
+    const a = noteNameIt(midi), b = noteNameIt(midi, 'b');
+    return a === b ? a : a.replace(/-?\d+$/, '') + '/' + b;
   }
 
   // Token: "g4/q", "f#4/8", "bb3/h", "c4/q." (puntata), "r/q" (pausa).
@@ -155,9 +170,10 @@
   //  1. servono almeno 3 note con classi di nota tutte diverse (una nota raddoppiata all'ottava: nessun nome);
   //  2. se la nota più grave è la tonica di un tipo, è lo stato fondamentale (C E G A = C6, non Am7/C; C Eb Gb A = Cdim7);
   //  3. altrimenti è un rivolto con basso slash: tra le letture possibili vince il tipo che sta prima in CHORD_TYPES (E G A C = Am7/E, non C6/E).
-  // Perciò dim7 e aug (simmetrici) si leggono sempre in stato fondamentale sul basso (Eb Gb A C = D#dim7). Le sigle usano i diesis, come noteName.
-  //TODO: ortografia solo con i diesis (D#dim7, non Ebdim7; C/D# e non C/Eb): coerente con noteName ma non quella musicalmente corretta per le tonalità con i bemolli; servirebbe scegliere diesis o bemolli per tonalità.
-  function chordAnalyze(midis) {
+  // Perciò dim7 e aug (simmetrici) si leggono sempre in stato fondamentale sul basso (Eb Gb A C = Ebdim7).
+  // Come si scrivono i nomi (non quale accordo è): la tonica ha il nome convenzionale degli accordi (CHORD_ROOTS: Db, Eb, F#, Ab, Bb) o, se si passa key = { fifths, mode }, quello della scala del brano (Gb in Sol♭ maggiore, D# in Si maggiore);
+  // il basso dopo la barra è la nota dell'accordo scritta con la sua lettera (C/Eb, Cm7b5/Gb); se avrebbe più di un'alterazione (Sibb nel Cdim7) si usa il nome convenzionale della classe di nota (Cdim7/A).
+  function chordAnalyze(midis, tonality) {
     if (midis.length < 3) return null;
     const s = midis.slice().sort((x, y) => x - y), pcs = s.map((m) => m % 12), bass = pcs[0];
     if (new Set(pcs).size !== pcs.length) return null;
@@ -171,13 +187,14 @@
       }
     }
     if (!type) return null;
-    const inversion = type.intervals.map((v) => (root + v) % 12).indexOf(bass);
-    return { pc: root, id: type.id, inversion, bass, symbol: NAMES_EN[root] + type.suffix + (inversion ? '/' + NAMES_EN[bass] : '') };
+    const inversion = type.intervals.map((v) => (root + v) % 12).indexOf(bass), rootName = chordRootName(root, tonality);
+    const bassName = inversion ? chordBassName(rootName, type.id, inversion, bass, tonality) : rootName;
+    return { pc: root, id: type.id, inversion, bass, rootName, bassName, symbol: rootName + type.suffix + (inversion ? '/' + bassName : '') };
   }
 
-  // Sigla di un accordo ("C", "Am", "G7", "C/E"); null se non è un accordo del catalogo (vedi chordAnalyze per le regole), meglio nessun nome che uno sbagliato.
-  function chordSymbol(midis) {
-    const a = chordAnalyze(midis);
+  // Sigla di un accordo ("C", "Am", "G7", "C/E"); null se non è un accordo del catalogo (vedi chordAnalyze per le regole, anche per key), meglio nessun nome che uno sbagliato.
+  function chordSymbol(midis, tonality) {
+    const a = chordAnalyze(midis, tonality);
     return a ? a.symbol : null;
   }
 
@@ -189,26 +206,26 @@
     return type.intervals.map((v, i) => rootMidi + v + (i < inversion ? 12 : 0)).sort((x, y) => x - y);
   }
 
-  // Per la scheda Teoria: sigla scelta (con basso slash se è un rivolto), nome in italiano, note dal basso (lettere e sillabe, senza ottava) e MIDI; pc = tonica 0-11 (0 = C),
+  // Per la scheda Teoria: sigla scelta (con basso slash se è un rivolto), nome in italiano, note dal basso (lettere e sillabe senza ottava, `pitches` con l'ottava) e MIDI; pc = tonica 0-11 (0 = C),
   // base = MIDI del Do da cui parte la tonica (default 60 = Do centrale, 48 = ottava del basso), inversion = rivolto (0-3).
+  // La tonica ha il nome convenzionale (CHORD_ROOTS) e le note una lettera per grado (Cm = C Eb G, Cdim7 = C Eb Gb Bbb: `spellChord`).
   // readAs = come la leggerebbe chordSymbol se diverso da symbol (rivolti ambigui, es. C6/E = Am7/E), altrimenti null.
   function chordInfo(pc, id, base = 60, inversion = 0) {
     const midis = chordMidis(base + pc, id, inversion);
     if (!midis) return null;
-    const type = typeOf(id);
-    const strip = (n) => n.replace(/\d+$/, '');
-    const symbol = NAMES_EN[pc] + type.suffix + (inversion ? '/' + NAMES_EN[midis[0] % 12] : '');
+    const type = typeOf(id), rootName = CHORD_ROOTS[pc], sp = spellChord(midis, rootName, id);
+    const symbol = rootName + type.suffix + (inversion ? '/' + chordBassName(rootName, id, inversion, midis[0] % 12) : '');
     const read = chordSymbol(midis);
     return {
-      symbol, nameIt: NAMES_IT[pc] + ' ' + type.nameIt, midis,
-      notes: midis.map((m) => strip(noteName(m))), notesIt: midis.map((m) => strip(noteNameIt(m))),
+      symbol, rootName, nameIt: syllableOf(rootName) + ' ' + type.nameIt, midis,
+      notes: sp.map((n) => n.name), notesIt: sp.map((n) => n.nameIt), pitches: sp.map((n) => n.pitch),
       inversion, inversionIt: INVERSIONS_IT[inversion], readAs: read === symbol ? null : read,
     };
   }
 
-  // "C3+E3+G3": i nomi delle note da suonare insieme.
-  function labelOf(midis) {
-    return midis.map(noteName).join('+');
+  // "C3+E3+G3": i nomi delle note da suonare insieme; con both === true i tasti neri hanno il doppio nome ("C#/Db3+E3+G3").
+  function labelOf(midis, both) {
+    return midis.map(both === true ? noteNameBoth : (m) => noteName(m)).join('+');
   }
 
   // Il gruppo da suonare ora: gli indici dei bersagli ancora pending sul primo battito rimasto (accordo e melodia insieme).
@@ -1025,7 +1042,7 @@
   }
 
   // ---------- «Più informazioni» sullo spartito: cosa dire di una nota, un accordo, una battuta, un simbolo (tutto testo in italiano, nessun accesso a DOM o OSMD).
-  // Le ottave seguono la notazione scientifica (C4 = Do centrale = MIDI 60); i nomi delle note usano i diesis (C#), come il resto dell'app, anche se l'armatura è a bemolli.
+  // Le ottave seguono la notazione scientifica (C4 = Do centrale = MIDI 60); i nomi delle note seguono la tonalità del brano (ctx.fifths, ctx.mode: noteNameIn) e quelli degli accordi la sezione Accordi (spellChord).
   const mod12 = (x) => ((x % 12) + 12) % 12;
   const close = (a, b) => Math.abs(a - b) < 1e-9;
   const FRAC = { 0.25: '¼', 0.5: '½', 0.75: '¾' };
@@ -1149,22 +1166,30 @@
     return { keyPos, text: `tasto n. ${keyPos.index} da sinistra su ${keys} tasti (tasto ${black ? 'nero' : 'bianco'})` };
   }
 
+  // Il nome di una nota nel contesto del brano (ctx.fifths, ctx.mode): vedi keyNames; senza armatura (o non valida) si legge come Do maggiore.
+  const ctxName = (midi, ctx) => noteNameIn(midi, ctx.fifths, ctx.mode), ctxNameIt = (midi, ctx) => noteNameItIn(midi, ctx.fifths, ctx.mode);
+  const ctxKey = (ctx) => (Number.isInteger(ctx.fifths) && Math.abs(ctx.fifths) <= 7 ? { fifths: ctx.fifths, mode: ctx.mode } : undefined);
   // Cosa dire di una nota singola. t = bersaglio ({ midi, midis, beat, beats, part, staff }); ctx = { prev ({midi} della nota prima nello stesso rigo, assente = prima nota), fifths, mode, beatsPerBar, barStarts, keys (n. di tasti), finger, clef ('G' | 'F' | 'C'), articulations: [id], dynamic: id }.
+  // Il nome segue la tonalità del brano (bemolli con armatura a bemolli, diesis con diesis; Mi# in Fa# maggiore) e il pannello dice anche l'altro nome dello stesso tasto.
   // Ritorna i dati (name, interval, degree...) e rows = [[etichetta, testo]] già pronte da mostrare; le righe senza dato (dito, tonalità, tasto) mancano.
   function noteInfo(t, ctx = {}) {
-    const midi = t.midi, name = noteName(midi), nameIt = noteNameIt(midi), m = /^([A-G])(#?)(-?\d+)$/.exec(name), octave = Number(m[3]);
+    const midi = t.midi, name = ctxName(midi, ctx), nameIt = ctxNameIt(midi, ctx), m = /^([A-G])(#{1,2}|b{1,2})?(-?\d+)$/.exec(name), octave = Number(m[3]);
     const black = BLACK_PC.includes(midi % 12), c = commonRows(t, ctx), kt = keyText(midi, ctx.keys);
-    const interval = ctx.prev ? { ...intervalInfo(midi - ctx.prev.midi), from: noteName(ctx.prev.midi) } : null;
+    const accSign = m[2] ? (m[2][0] === '#' ? 1 : -1) * m[2].length : 0;
+    const accWord = { 1: 'diesis', 2: 'doppio diesis', '-1': 'bemolle', '-2': 'doppio bemolle' }[accSign];
+    // l'altro nome dello stesso tasto: per un nero l'altro segno, per un bianco scritto con un segno (Mi#, Do♭) il nome naturale
+    const enhPref = accSign > 0 ? 'b' : '#', enh = accSign === 0 ? null : { name: noteName(midi, black ? enhPref : '#'), nameIt: noteNameIt(midi, black ? enhPref : '#') };
+    const interval = ctx.prev ? { ...intervalInfo(midi - ctx.prev.midi), from: ctxName(ctx.prev.midi, ctx) } : null;
     const degree = scaleDegree(midi, ctx.fifths, ctx.mode), finger = ctx.finger ? String(ctx.finger) : null;
     const articulations = (ctx.articulations || []).map(articulationInfo).filter(Boolean), dynamic = ctx.dynamic ? dynamicInfo(ctx.dynamic) : null;
-    const rows = [['Nota', `${nameIt} (${name}) · ottava ${octave} (C4 = Do centrale) · MIDI ${midi}${black ? ' · alterata (diesis)' : ''}`], ...c.rows];
+    const rows = [['Nota', `${nameIt} (${name}) · ottava ${octave} (C4 = Do centrale) · MIDI ${midi}${accWord ? ` · con ${accWord} · stesso tasto di ${enh.nameIt} (${enh.name})` : ''}`], ...c.rows];
     if (finger) rows.push(['Dito', `${finger} (come scritto nello spartito)`]);
     rows.push(['Dalla nota precedente', interval ? (interval.semitones === 0 ? `${interval.text}: stessa nota di ${interval.from}` : `${interval.text}, ${interval.direction} da ${interval.from}`) : 'prima nota di questo rigo']);
     if (degree) rows.push(['Nella tonalità', degree.text]);
     if (kt.text) rows.push(['Tasto', kt.text]);
     if (articulations.length) rows.push(['Articolazione', articulations.map((a) => a.text).join('; ')]);
     if (dynamic) rows.push(['Dinamica', dynamic.text]);
-    return { title: `${name} · ${nameIt}`, midi, name, nameIt, letter: m[1], syllable: stripOctave(nameIt).replace('#', ''), accidental: m[2], octave, black, duration: c.dur, position: c.pos, hand: c.hand, finger, interval, degree, keyPos: kt.keyPos, articulations, dynamic, rows };
+    return { title: `${name} · ${nameIt}`, midi, name, nameIt, letter: m[1], syllable: SYLLABLES[LETTERS.indexOf(m[1])], accidental: m[2] || '', octave, black, duration: c.dur, position: c.pos, hand: c.hand, finger, interval, degree, keyPos: kt.keyPos, articulations, dynamic, rows };
   }
 
   // Ruolo di una nota nell'accordo, dai semitoni sopra la fondamentale.
@@ -1173,21 +1198,23 @@
   const INVERSIONS = ['stato fondamentale', 'primo rivolto', 'secondo rivolto', 'terzo rivolto'];
   // Legge un insieme di note come accordo di CHORD_TYPES, anche rivoltato e con note raddoppiate (si ignorano le ripetizioni di una classe di nota, restano la più grave per il basso); null se non è uno di quelli.
   // Il riconoscimento è quello di chordAnalyze (regole per le letture ambigue lì: C E G A = C6, non Am7/C); qui si aggiunge solo il testo per il pannello.
-  function chordAnalysis(midis) {
+  // I nomi sono quelli della sezione Accordi: tonica convenzionale (o della scala, con key = { fifths, mode }), note con una lettera per grado (Ebdim7 = Eb Gb Bbb Dbb).
+  function chordAnalysis(midis, key) {
     const sorted = midis.slice().sort((a, b) => a - b), seen = new Set();
-    const a = chordAnalyze(sorted.filter((m) => !seen.has(m % 12) && seen.add(m % 12)));
+    const a = chordAnalyze(sorted.filter((m) => !seen.has(m % 12) && seen.add(m % 12)), key);
     if (!a) return null;
-    const type = typeOf(a.id), degrees = type.degrees.split(' ');
+    const type = typeOf(a.id), degrees = type.degrees.split(' '), sp = spellChord(sorted, a.rootName, a.id);
     const role = (m) => { const k = type.intervals.findIndex((v) => v % 12 === mod12(m - a.pc)); return k < 0 ? undefined : DEGREE_ROLE[degrees[k]]; };
     return {
-      type: a.id, typeIt: type.nameIt, root: a.pc, rootName: NAMES_EN[a.pc], rootIt: NAMES_IT[a.pc], inversion: a.inversion, inversionText: INVERSIONS[a.inversion] || `${a.inversion}° rivolto`,
-      symbol: NAMES_EN[a.pc] + type.suffix, slash: a.symbol,
-      notes: sorted.map((m) => ({ midi: m, name: noteName(m), nameIt: noteNameIt(m), role: role(m) })),
+      type: a.id, typeIt: type.nameIt, root: a.pc, rootName: a.rootName, rootIt: syllableOf(a.rootName), inversion: a.inversion, inversionText: INVERSIONS[a.inversion] || `${a.inversion}° rivolto`,
+      symbol: a.rootName + type.suffix, slash: a.symbol,
+      notes: sorted.map((m, i) => ({ midi: m, name: sp[i].pitch, nameIt: sp[i].nameIt + sp[i].octave, role: role(m) })),
     };
   }
   // Cosa dire di un accordo (bersaglio con più note): stessi parametri di noteInfo (senza prev e dito). Ritorna { symbol (sigla dello stato fondamentale o null), analysis, keys: [{ midi, keyPos }], title, rows }.
   function chordDetail(t, ctx = {}) {
-    const a = chordAnalysis(t.midis), c = commonRows(t, ctx), names = t.midis.map(noteName), namesIt = t.midis.map(noteNameIt);
+    const a = chordAnalysis(t.midis, ctxKey(ctx)), c = commonRows(t, ctx);
+    const names = a ? a.notes.map((n) => n.name) : t.midis.map((m) => ctxName(m, ctx)), namesIt = a ? a.notes.map((n) => n.nameIt) : t.midis.map((m) => ctxNameIt(m, ctx));
     const keys = t.midis.map((m) => ({ midi: m, keyPos: ctx.keys ? keyPosition(m, ctx.keys) : null }));
     const rows = [['Note', `${names.join(' · ')} (${namesIt.join(' · ')})`]];
     if (a) {
@@ -1198,7 +1225,7 @@
     const deg = a ? scaleDegree(60 + a.root, ctx.fifths, ctx.mode) : null;
     if (deg) rows.push(['Nella tonalità', `la fondamentale ${a.rootIt} è il ${deg.text}`]);
     const out = keys.filter((k) => ctx.keys && !k.keyPos);
-    if (ctx.keys) rows.push(['Tasti', out.length ? `${out.map((k) => noteName(k.midi)).join(', ')} fuori dalla tastiera da ${ctx.keys} tasti` : `${t.midis.length} tasti illuminati sulla tastiera`]);
+    if (ctx.keys) rows.push(['Tasti', out.length ? `${out.map((k) => names[t.midis.indexOf(k.midi)]).join(', ')} fuori dalla tastiera da ${ctx.keys} tasti` : `${t.midis.length} tasti illuminati sulla tastiera`]);
     return { symbol: a ? a.symbol : null, analysis: a, keys, title: a ? `Accordo ${a.slash} (${a.rootIt} ${a.typeIt})` : `Note insieme: ${names.join(' · ')}`, rows };
   }
 
@@ -1210,10 +1237,10 @@
       const part = t.part || 'melody';
       let p = parts.find((x) => x.part === part);
       if (!p) parts.push(p = { part, hand: handOf(t), names: [] });
-      p.names.push(t.midis.map(noteName).join('+'));
+      p.names.push(t.midis.map((m) => ctxName(m, ctx)).join('+'));
     });
     const all = items.flatMap((t) => t.midis), beats = endBeat - startBeat;
-    const low = all.length ? { midi: Math.min(...all), name: noteName(Math.min(...all)) } : null, high = all.length ? { midi: Math.max(...all), name: noteName(Math.max(...all)) } : null;
+    const low = all.length ? { midi: Math.min(...all), name: ctxName(Math.min(...all), ctx) } : null, high = all.length ? { midi: Math.max(...all), name: ctxName(Math.max(...all), ctx) } : null;
     const range = low ? intervalInfo(high.midi - low.midi) : null;
     const rows = [['Battiti', beatsText(beats) + (ctx.beatsPerBar && !close(beats, ctx.beatsPerBar) ? ` (di solito ${ctx.beatsPerBar})` : '')]];
     rows.push(['Note', parts.length ? parts.map((p) => `mano ${p.hand}: ${p.names.join(' · ')}`).join('; ') : 'nessuna nota da suonare in questa battuta (pausa)']);
@@ -1246,7 +1273,7 @@
     return null;
   }
 
-  const api = { DURATIONS, SCORE_CATEGORIES, groupByCategory, noteName, noteNameIt, parseToken, parseExercise, targetsOf, buildTargets, targetsFromSteps, CHORD_TYPES, INVERSIONS_IT, maxInversion, chordAnalyze, chordSymbol, chordMidis, chordInfo, labelOf, focusOf, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, DELETED_MAX, RUN_MAX, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, dayKey, seriesFor, starCounts, chartSpans, CHART_MAX_DAYS, CHART_MAX_WEEKS, chartFloor, streak, weekStart, weekGoal, startsOn, firstGroup, beatOfBar, countdownAt, countInCue, barAt, beatAt, beatInBar, playheadAt, bridgeAnchors, KEYBOARD_SIZES, keyboardLayout, keyPosition, RESTART_WINDOW_MS, restartKeys, restartAvailable, RestartGesture, outOfRange, keyGuide, sanitizeSettings, stemOwner, beamClips, LATENCY_SETTLE_MS, LATENCY_TOL_MS, latencySettled, audibleMs, runDigest, noteStatsAcc, endBeatOfBar, normalizeRange, lapTiming, lapAt, lapClicks, loopSummary, durationName, beatsText, beatPosition, intervalInfo, scoreKeyInfo, scaleDegree, noteInfo, chordAnalysis, chordDetail, barInfo, symbolInfo, dynamicInfo, articulationInfo, dynamicAt };
+  const api = { DURATIONS, SCORE_CATEGORIES, groupByCategory, noteName, noteNameIt, noteNameBoth, noteNameItBoth, parseToken, parseExercise, targetsOf, buildTargets, targetsFromSteps, CHORD_TYPES, INVERSIONS_IT, maxInversion, chordAnalyze, chordSymbol, chordMidis, chordInfo, labelOf, focusOf, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, DELETED_MAX, RUN_MAX, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, dayKey, seriesFor, starCounts, chartSpans, CHART_MAX_DAYS, CHART_MAX_WEEKS, chartFloor, streak, weekStart, weekGoal, startsOn, firstGroup, beatOfBar, countdownAt, countInCue, barAt, beatAt, beatInBar, playheadAt, bridgeAnchors, KEYBOARD_SIZES, keyboardLayout, keyPosition, RESTART_WINDOW_MS, restartKeys, restartAvailable, RestartGesture, outOfRange, keyGuide, sanitizeSettings, stemOwner, beamClips, LATENCY_SETTLE_MS, LATENCY_TOL_MS, latencySettled, audibleMs, runDigest, noteStatsAcc, endBeatOfBar, normalizeRange, lapTiming, lapAt, lapClicks, loopSummary, durationName, beatsText, beatPosition, intervalInfo, scoreKeyInfo, scaleDegree, noteInfo, chordAnalysis, chordDetail, barInfo, symbolInfo, dynamicInfo, articulationInfo, dynamicAt };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Trainer = api;
 
@@ -1473,11 +1500,69 @@
     { id: 'ff', level: 6, nameIt: 'fortissimo', descIt: 'molto forte' },
   ];
 
+  // ===== Ortografia per tonalità e per accordo (bemolli dove servono; decisione dell'utente del 2026-12-05) =====
+  // Nomi convenzionali delle toniche degli accordi, per classe di nota (0 = C). Fa# e non Sol♭ (scelta: è il più usato; con la tonalità del brano, chordRootName dà Gb in Sol♭ maggiore).
+  const CHORD_ROOTS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+  // I tasti neri fuori dalla scala in La minore senza armatura: le sensibili alzate (Do# Re# Fa# Sol#) e il Sib.
+  const MINOR_C_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'Bb', 'B'];
+  const keyNamesCache = {};
+  // I dodici nomi (senza ottava) delle classi di nota nel contesto di una tonalità, indice = classe di nota (0 = C). fifths = diesis (positivo) o bemolli (negativo) dell'armatura, da -7 a 7; mode 'minor' (altro = maggiore).
+  // Le note della scala hanno l'ortografia della scala (una lettera per grado: Mi# in Fa# maggiore, Do♭ in Do♭ maggiore); le altre: tasto bianco = nome naturale, tasto nero = diesis con armatura a diesis,
+  // bemolle con armatura a bemolli; senza armatura Do maggiore usa i nomi delle toniche degli accordi (Reb Mib Fa# Lab Sib) e La minore le sensibili alzate (MINOR_C_NAMES).
+  // Armatura sconosciuta (non intera o oltre 7): come Do maggiore.
+  function keyNames(fifths, mode) {
+    const valid = Number.isInteger(fifths) && Math.abs(fifths) <= 7, f = valid ? fifths : 0, minor = valid && mode === 'minor', id = `${f}${minor ? 'm' : 'M'}`;
+    if (!keyNamesCache[id]) {
+      const ki = keyInfo(f), out = new Array(12).fill(null), black = f > 0 ? NAMES_EN : f < 0 ? NAMES_EN_FLAT : minor ? MINOR_C_NAMES : CHORD_ROOTS;
+      (minor ? ki.minorScale : ki.majorScale).notes.forEach((n) => { out[n.pc] = n.name; });
+      for (let pc = 0; pc < 12; pc++) if (out[pc] === null) out[pc] = NAT_PC.includes(pc) ? NAMES_EN[pc] : black[pc];
+      keyNamesCache[id] = out;
+    }
+    return keyNamesCache[id].slice();
+  }
+  // Il nome di una nota (con ottava) nel contesto di una tonalità: "Eb4", "Mib4" (C4 = Do centrale). Senza armatura valida come Do maggiore.
+  function noteNameIn(midi, fifths, mode) {
+    return spellMidi(parseSpelled(keyNames(fifths, mode)[mod12(midi)]).letter, midi).pitch;
+  }
+  function noteNameItIn(midi, fifths, mode) {
+    const n = spellMidi(parseSpelled(keyNames(fifths, mode)[mod12(midi)]).letter, midi);
+    return n.nameIt + n.octave;
+  }
+  // Il nome della tonica di un accordo: convenzionale (CHORD_ROOTS) o, con key = { fifths, mode }, quello della scala del brano.
+  const chordRootName = (pc, key) => (key ? keyNames(key.fifths, key.mode)[mod12(pc)] : CHORD_ROOTS[mod12(pc)]);
+  // Per ogni nota del tipo (nell'ordine di CHORD_TYPES[].intervals): la lettera, data dal numero del grado nella formula (1 3 5 b7 → C E G B per C), e i semitoni dalla tonica. null se il tipo non esiste.
+  function chordNoteSpec(rootName, id) {
+    const type = typeOf(id);
+    if (!type) return null;
+    const li = LETTERS.indexOf(parseSpelled(rootName).letter);
+    return type.degrees.split(' ').map((d, k) => ({ degree: d, letter: LETTERS[(li + Number(d.replace(/[b#]/g, '')) - 1) % 7], interval: type.intervals[k] }));
+  }
+  // Le note di un accordo con il nome della tonica e il tipo, scritte con una lettera per grado (Cm = C Eb G, Cdim7 = C Eb Gb Bbb, F#aug = F# A# C##): per ogni MIDI (qualunque ordine, anche raddoppi)
+  // spellMidi + degree (come nella formula), index (posto tra gli intervalli del tipo). null se il tipo non esiste o una nota non è dell'accordo.
+  function spellChord(midis, rootName, id) {
+    const spec = chordNoteSpec(rootName, id);
+    if (!spec) return null;
+    const rootPc = parseSpelled(rootName).pc, out = [];
+    for (const m of midis) {
+      const k = spec.findIndex((x) => mod12(rootPc + x.interval) === mod12(m));
+      if (k < 0) return null;
+      out.push({ ...spellMidi(spec[k].letter, m), degree: spec[k].degree, index: k });
+    }
+    return out;
+  }
+  // Il basso di una sigla slash: la nota dell'accordo (posto idx tra gli intervalli del tipo) con la sua lettera; se avrebbe più di un'alterazione (Sibb) o sarebbe un tasto bianco scritto con un segno (Fab, Mi#, Dob)
+  // si usa il nome convenzionale della classe di nota (bassPc): Dbm7b5/E e non /Fb, Cdim7/A e non /Bbb. Le note scritte sul rigo e nelle schede restano quelle con una lettera per grado.
+  function chordBassName(rootName, id, idx, bassPc, key) {
+    const x = chordNoteSpec(rootName, id)[idx], name = spellMidi(x.letter, 60 + mod12(parseSpelled(rootName).pc + x.interval)).name;
+    return name.length === 1 || (name.length === 2 && !NAT_PC.includes(mod12(bassPc))) ? name : chordRootName(bassPc, key);
+  }
+
   Object.assign(api, {
     parseSpelled, spellName, syllableOf, prettyNote, SCALE_TYPES, scaleNotes,
     intervalSemitones, intervalName, intervalAbbr, intervalBetween, noteAbove, invertInterval, consonanceOf, INTERVAL_TYPES,
     fifthsOf, majorKeyOf, keySignature, relativeMinor, relativeMajor, fifthsOfMinor, keyInfo, circleOfFifths,
     TIME_SIGNATURES, timeSigInfo, barBeats, barSeconds, barPlan, TEMPO_MARKS, tempoMark, DYNAMICS,
+    CHORD_ROOTS, keyNames, noteNameIn, noteNameItIn, chordRootName, spellChord,
   });
   // ===== Teoria: fine =====
 })(typeof window !== 'undefined' ? window : globalThis);
