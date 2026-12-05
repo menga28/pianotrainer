@@ -6,6 +6,7 @@ function noteLabel(svg, x, y, text, bold, size, tag) {
   t.setAttribute('fill', bold ? '#333' : '#777'); t.setAttribute('font-family', 'system-ui, sans-serif');
   t.textContent = text;
   svg.appendChild(t);
+  return t;
 }
 
 //TODO: rigo del basso e accordi verificati solo a riposo e con tasti del PC in Chromium headless: da provare durante un esercizio con la Q49 (3 note entro 80 ms), su telefono e con il cursore a tempo sui due righi

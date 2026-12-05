@@ -448,3 +448,14 @@
     #hud #bestbadge b { font-size: 1.4rem; }
     #hud #lapbadge b { font-size: 1.4rem; }
   }
+
+  /* Suggerimenti nostri (js/view/suggerimenti.js): scuri, compaiono in fretta con una piccola scivolata verso la freccia. Colore neutro: nessun significato di tempo. */
+  #tip { position: fixed; left: 0; top: 0; z-index: 1000; max-width: min(300px, calc(100vw - 16px)); padding: 7px 11px; border-radius: 10px; background: var(--ink); color: #fff; font-size: .8rem; font-weight: 500; line-height: 1.35; white-space: pre-line; pointer-events: none; box-shadow: 0 6px 20px rgba(16,24,40,.28); opacity: 0; transition: opacity .12s ease-out, transform .14s cubic-bezier(.2,.8,.2,1); }
+  #tip[hidden] { display: none; }
+  #tip[data-side=top] { transform: translateY(5px) scale(.97); transform-origin: var(--ax) 100%; }
+  #tip[data-side=bottom] { transform: translateY(-5px) scale(.97); transform-origin: var(--ax) 0; }
+  #tip.on { opacity: 1; transform: none; }
+  #tip .tiparrow { position: absolute; left: var(--ax); width: 10px; height: 10px; margin-left: -5px; background: var(--ink); transform: rotate(45deg); border-radius: 2px; }
+  #tip[data-side=top] .tiparrow { bottom: -4px; }
+  #tip[data-side=bottom] .tiparrow { top: -4px; }
+  @media (prefers-reduced-motion: reduce) { #tip, #tip[data-side] { transition: opacity .1s; transform: none; } }

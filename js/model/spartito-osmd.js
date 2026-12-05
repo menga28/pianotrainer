@@ -75,6 +75,7 @@ async function loadOsmd(entry, seq) {
       rows.forEach((r) => anchors.push(...T.bridgeAnchors(r.map((mi) => per[mi]), r.length)));
       staveYs = boxes.map((b) => ({ top: b.top + 4, bottom: b.bottom - 4 }));
     } else anchors = [];
+    const labs = [];
     tg.forEach((t, ti) => {
       const g = info[t.step].gnotes.find((gn, k) => steps[t.step].notes[k].staff === t.staff && !steps[t.step].notes[k].rest);
       const b = boxes[info[t.step].measure].staves[t.staff - 1];
@@ -83,8 +84,29 @@ async function loadOsmd(entry, seq) {
       if (t.chord && t.part === 'bass') { const sym = T.chordSymbol(t.midis, tonality); if (sym) noteLabel(svg, x, b.top - 6, sym, true, '17', ti); }
       // un accordo riconosciuto ha le note con la lettera del loro grado (come la sigla e il pannello); le altre note i nomi della tonalità
       const an = t.chord ? T.chordAnalysis(t.midis, tonality) : null;
-      noteLabel(svg, x, b.bottom + 14, (an ? an.notes.map((n) => n.name) : t.midis.map((m) => T.noteNameIn(m, tonality && tonality.fifths, tonality && tonality.mode))).join('+'), true, undefined, ti);
-      noteLabel(svg, x, b.bottom + 27, (an ? an.notes.map((n) => n.nameIt) : t.midis.map((m) => T.noteNameItIn(m, tonality && tonality.fifths, tonality && tonality.mode))).join('+'), false, undefined, ti);
+      labs.push({ ti, x, key: t.staff + ':' + b.top, y: b.bottom + 14,
+        en: an ? an.notes.map((n) => n.name) : t.midis.map((m) => T.noteNameIn(m, tonality && tonality.fifths, tonality && tonality.mode)),
+        it: an ? an.notes.map((n) => n.nameIt) : t.midis.map((m) => T.noteNameItIn(m, tonality && tonality.fifths, tonality && tonality.mode)) });
+    });
+    // Lo spazio di un'etichetta è la distanza dalla nota vicina sullo stesso rigo: se l'accordo scritto su una riga («D4+F#4») non ci sta, le note vanno una per riga (prima i nomi inglesi, poi quelli italiani)
+    const byRow = {};
+    labs.forEach((l) => (byRow[l.key] = byRow[l.key] || []).push(l));
+    Object.values(byRow).forEach((row) => {
+      row.sort((a, b2) => a.x - b2.x);
+      const singles = [];
+      let scale = 1;
+      row.forEach((l, i) => {
+        const avail = Math.min(i ? l.x - row[i - 1].x : Infinity, i < row.length - 1 ? row[i + 1].x - l.x : Infinity);
+        const one = [noteLabel(svg, l.x, l.y, l.en.join('+'), true, undefined, l.ti), noteLabel(svg, l.x, l.y + 13, l.it.join('+'), false, undefined, l.ti)];
+        const wide = Math.max(...one.map((e) => e.getBBox().width));
+        if (l.en.length > 1 && wide > avail - 4) {
+          one.forEach((e) => e.remove());
+          const lines = [...l.en.map((n, k) => noteLabel(svg, l.x, l.y + 12 * k, n, true, undefined, l.ti)), ...l.it.map((n, k) => noteLabel(svg, l.x, l.y + 12 * (l.en.length + k) + 1, n, false, undefined, l.ti))];
+          singles.push(lines); scale = Math.min(scale, (avail - 3) / Math.max(...lines.map((e) => e.getBBox().width)));
+        } else { singles.push(one); scale = Math.min(scale, (avail - 3) / wide); }
+      });
+      // una sola dimensione per tutte le etichette del rigo (sotto 8,5 non si leggerebbe comunque meglio)
+      if (scale < 1) singles.forEach((one) => one.forEach((e) => e.setAttribute('font-size', String(Math.max(8.5, 11 * scale)))));
     });
   }
   const beamSegs = beamParts(svg, els);

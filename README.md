@@ -32,6 +32,7 @@ Elenco di tutto ciò che Pianotrainer fa oggi (la spiegazione per chi suona è n
   - La pagina scorre da sola e tiene al centro lo schermo il rigo in cui stai suonando o ascoltando (a ogni cambio di rigo).
   - «Più informazioni»: clic su note, accordi, battute, chiavi, armatura, tempo e dinamiche per spiegazioni.
   - «Punti deboli»: segna sullo spartito le note su cui sbagli più spesso nelle ultime prove.
+  - **Suggerimenti nostri**: al passaggio del mouse (o con Tab) ogni elemento con una spiegazione mostra un fumetto scuro in 0,14 s (passando da un elemento all'altro compare subito), al posto di quello del browser che aspetta circa un secondo.
   - **Importa spartito**: il quadratino «+» accanto alla scheda Guida apre un popup che spiega il file richiesto (si trascina sul popup o si clicca l'area per il selettore) e carica un tuo MusicXML (`.musicxml`, `.xml`, `.mxl`), lo controlla (battute complete, un tempo, uno strumento con uno o due righi; più voci per rigo ammesse, abbellimenti ignorati, anacrusi completata con pause), chiede nome e BPM e lo mette nella categoria «Miei» del menu; si elimina con «Elimina» (conferma «Sì, elimina»). Serve il server (`python3 server.py`).
 - **Risultati**
   - Punteggio e stelle (1-3), record per spartito, modalità e mani, stelle nel menu (quelle con entrambe le mani).
@@ -91,7 +92,7 @@ Due vie. **Dalla pagina** (`+` accanto alla scheda Guida): si importa un MusicXM
 
 ## Struttura del codice
 
-`index.html` (markup), `style.css` (CSS), `js/` (codice della pagina, per ruolo: `model/`, `view/`, `controller/`, `audio/`), `trainer.js` + `trainer/` (logica pura, 12 parti), `test.js` + `test/` (un file di test per parte), `server.py`, `spartiti/` (MusicXML), `vendor/` (librerie locali). Nessuna build: i file JS si caricano con tag `<script>` nell'ordine di `index.html`. Nei paragrafi di questo file «in `index.html`» o «in `trainer.js`» si riferisce al codice che oggi sta in `js/` e `trainer/`: per trovarlo `grep -rn 'nome' js trainer`. Tabella dei file, regole di caricamento e come aggiungere file: `docs/claude/struttura-codice.md`.
+`index.html` (markup), `style.css` (CSS), `js/` (codice della pagina, per ruolo: `model/`, `view/`, `controller/`, `audio/`), `trainer.js` + `trainer/` (logica pura, 13 parti), `test.js` + `test/` (un file di test per parte), `server.py`, `spartiti/` (MusicXML), `vendor/` (librerie locali). Nessuna build: i file JS si caricano con tag `<script>` nell'ordine di `index.html`. Nei paragrafi di questo file «in `index.html`» o «in `trainer.js`» si riferisce al codice che oggi sta in `js/` e `trainer/`: per trovarlo `grep -rn 'nome' js trainer`. Tabella dei file, regole di caricamento e come aggiungere file: `docs/claude/struttura-codice.md`.
 
 ## Test
 
