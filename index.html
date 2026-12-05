@@ -238,6 +238,7 @@
   details.sec > summary::before, details.logbox > summary::before { content: ""; flex: none; width: 8px; height: 8px; margin: 0 4px 0 2px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform .15s; }
   details.sec[open] > summary::before, details.logbox[open] > summary::before { transform: rotate(45deg); }
   details.sec[open] > summary { margin-bottom: 12px; }
+  .scoretitle { flex: 1 1 10rem; min-width: 0; font-size: 1.05rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   details.sec > summary h2 { margin: 0; font-size: .8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
   details.sec > summary .legend { margin-left: auto; }
   details.sec > summary:hover h2 { color: var(--text); }
@@ -397,7 +398,7 @@
 </section>
 
 <details class="card sec" open>
-<summary><h2>Spartito</h2><div class="legend notes"><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--ok)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>a tempo</span><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--early)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>presto</span><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--late)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>tardi</span><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--bad)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>sbagliata / mancata</span></div><label class="switch infotoggle"><input id="info" type="checkbox" role="switch" autocomplete="off"><span>Più informazioni</span></label></summary>
+<summary><h2>Spartito</h2><span class="scoretitle" id="scoretitle"></span><div class="legend notes"><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--ok)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>a tempo</span><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--early)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>presto</span><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--late)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>tardi</span><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--bad)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>sbagliata / mancata</span></div><label class="switch infotoggle"><input id="info" type="checkbox" role="switch" autocomplete="off"><span>Più informazioni</span></label></summary>
   <small id="infohint" hidden>Modalità informazioni: tocca una nota, un accordo, una battuta, la chiave, l'armatura, il tempo o una dinamica per saperne di più (non cambia la prova). Per scegliere le battute da cui partire spegni «Più informazioni».</small>
   <div id="score"></div>
   <section id="infopanel" class="infopanel" role="region" aria-labelledby="infotitle" aria-live="polite" tabindex="-1" hidden>
@@ -695,6 +696,7 @@ let beamSegs = [];
 async function loadExercise() {
   const seq = ++loadSeq;
   const entry = SPARTITI[Number($('exercise').value)];
+  $('scoretitle').textContent = entry.name; $('scoretitle').title = `${entry.category} · ${entry.name}`;
   stop();
   if (entry.xml) {
     targets = [];
