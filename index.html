@@ -1041,14 +1041,16 @@ function noteOff(midi, t, src) {
   renderScore();
 }
 
-//TODO: guida sulla tastiera non provata con pianola e audio veri: a tempo il tasto «ora» segue startMs (con outputLatency e Calibrazione), quindi può essere sfasato rispetto al click udibile
+// Calibrazione della prova in corso: sposta solo l'istante atteso delle note (session.startMs); cursore, pallini, guida sui tasti, numeri della conta e «Via!» seguono il click udibile, cioè startMs senza di essa.
+let runCalibMs = 0;
+//TODO: guida sulla tastiera non provata con pianola e audio veri: a tempo il tasto «ora» segue il click (getOutputTimestamp, senza Calibrazione), quindi può essere sfasato rispetto al suono vero delle casse
 let guideKey = '';
 function updateGuide(now) {
   if (!$('guide').checked) return;
   let g;
   if (running && session) {
     const timed = mode === 'timed';
-    g = T.keyGuide(session.targets, session.results, timed ? T.beatAt(now, session.startMs, session.beatMs) : null, timed ? session.tolMs / session.beatMs : 0);
+    g = T.keyGuide(session.targets, session.results, timed ? T.beatAt(now, session.startMs - runCalibMs, session.beatMs) : null, timed ? session.tolMs / session.beatMs : 0);
   } else if (!session) { const fb = fromBeatNow(), tb = toBeatNow(); g = T.keyGuide(targets, targets.map((t) => ({ status: t.beat < fb || t.beat >= tb ? 'skipped' : 'pending' })), null, 0); }
   else g = { now: [], next: [] };
   const key = g.now.join(',') + '/' + g.next.join(',');
@@ -1157,12 +1159,12 @@ function renderScore() {
   updateGuide(performance.now());
 }
 
-//TODO: sincronia misurata solo sugli istanti programmati in Chromium headless (scarto dal click < 3 ms, vedi docs/claude/sincronia-audio.md), non con lo schermo e le casse vere: restano ignorati il ritardo del display e il vero ritardo di uscita dell'audio; cursore, pallini e «Via!» seguono startMs, quindi con Calibrazione ≠ 0 si spostano di quei ms rispetto al click (da decidere se debbano seguire il click e muovere solo la valutazione)
+//TODO: sincronia misurata solo sugli istanti programmati in Chromium headless (scarto dal click < 3 ms, vedi docs/claude/sincronia-audio.md), non con lo schermo e le casse vere: restano ignorati il ritardo del display e il vero ritardo di uscita dell'audio; cursore, pallini e «Via!» seguono il click (la Calibrazione sposta solo la valutazione: session.startMs la include, i visuali la tolgono con runCalibMs); non verificato con la pianola vera se la Calibrazione che serve a compensare la latenza di una pianola sia poi quella che si vuole vedere sul cursore
 // Cursore e pallini dei battiti: solo a tempo e con la prova in corso; il cursore arriva sulla nota nell'istante in cui va suonata.
 function placePlayhead(now) {
   if (!playEl) return;
   if (mode !== 'timed' || !running || !session || !anchors.length) { playEl.setAttribute('display', 'none'); return; }
-  const beat = T.beatAt(now, session.startMs, session.beatMs), counting = beat < session.fromBeat;
+  const beat = T.beatAt(now, session.startMs - runCalibMs, session.beatMs), counting = beat < session.fromBeat;
   const p = T.playheadAt(Math.max(beat, session.fromBeat), anchors), y = staveYs[p.m];
   playEl.setAttribute('x1', p.x); playEl.setAttribute('x2', p.x);
   playEl.setAttribute('y1', y.top - 14); playEl.setAttribute('y2', y.bottom + 14);
@@ -1397,7 +1399,7 @@ async function start() {
   loopRun = loopOn ? { lap: 0, recorded: false, p: null, a0: 0, scheduled: 0, bpm: Number($('bpm').value), tolMs, gap: loopGap } : null;
   renderLaps();
   running = true;
-  runEvents = []; runLog = []; runT0 = performance.now(); runOutLat = null; collectLog = true;
+  runEvents = []; runLog = []; runT0 = performance.now(); runOutLat = null; runCalibMs = Number($('calib').value) || 0; collectLog = true;
   log(`Avvio: ${ex.name}, ${mode === 'timed' ? 'a tempo ' + Number($('bpm').value) + ' BPM, tolleranza ±' + tolMs + ' ms, calibrazione ' + Number($('calib').value) + ' ms, conta ' + $('countn').value : 'aspetta'}, dalla battuta ${fromBar} alla ${toBar}${loopOn ? ', in ripetizione (respiro ' + loopGap + ' battiti)' : ''}, metronomo ${$('metro').checked ? 'sì' : 'no'}, suono nel browser ${$('sound').checked ? 'sì' : 'no'}`);
   syncButtons();
   showBeats(mode === 'timed');
@@ -1443,7 +1445,7 @@ async function start() {
       const accent = T.beatInBar(fromBeat + k - countBeats, ex.beatsPerBar) === 0;
       clickOscs.push(tone(accent ? 1500 : 1000, when, 0.04, 0.3, 'square', clickBus));
     }
-    countIn = { firstClickMs, beatMs, countBeats };
+    countIn = { firstClickMs: firstClickMs - runCalibMs, beatMs, countBeats };
     session = new T.TimedSession(targets, { bpm, startMs: firstClickMs + countBeats * beatMs - fromBeat * beatMs, tolMs, fromBeat, toBeat });
     setStatus(`${loopOn ? 'Giro 1: conta' : 'Conta'}… al «Via!» suona ${startLabel()}`);
     showCount(String(countBeats));
@@ -1679,7 +1681,7 @@ function loopStep(now) {
     const t = T.lapTiming(n, L.p);
     L.lap = n; L.recorded = false;
     session = new T.TimedSession(targets, { bpm: L.bpm, startMs: t.startMs, tolMs: L.tolMs, fromBeat: L.p.fromBeat, toBeat: L.p.toBeat });
-    countIn = L.p.gapBeats > 0 ? { firstClickMs: t.cueFirstMs, beatMs: L.p.beatMs, countBeats: L.p.gapBeats } : null;
+    countIn = L.p.gapBeats > 0 ? { firstClickMs: t.cueFirstMs - runCalibMs, beatMs: L.p.beatMs, countBeats: L.p.gapBeats } : null;
     for (let k = L.scheduled + 1; k <= n + 2; k++) scheduleLapClicks(k);
     L.scheduled = Math.max(L.scheduled, n + 2);
     setStatus(`Giro ${n + 1}: suona ${startLabel()}`);
