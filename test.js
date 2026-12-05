@@ -1570,6 +1570,53 @@ const at = (i) => 10000 + targets[i].beat * 1000;
     assert.deepStrictEqual(T.seriesFor(hist, 'A', 2).map((x) => x.percent), [80, 90], 'ultime N');
   }
 
+  // starCounts: quante prove della serie hanno 1, 2, 3 stelle (le prove senza stelle non contano; il totale non supera la lunghezza della serie)
+  {
+    assert.deepStrictEqual(T.starCounts([]), [0, 0, 0]);
+    const mk = (stars) => ({ score: 'A', mode: 'timed', percent: 50, stars, bpm: null, at: at(2026, 12, 1) });
+    const ser = [0, 1, 1, 2, 3, 3, 3, 0, 2].map(mk);
+    assert.deepStrictEqual(T.starCounts(ser), [2, 2, 3]);
+    assert.strictEqual(T.starCounts(ser).reduce((a, b) => a + b, 0), ser.filter((r) => r.stars > 0).length);
+    assert.deepStrictEqual(T.starCounts([mk(3)]), [0, 0, 1]);
+    assert.deepStrictEqual(T.starCounts([mk(7), mk(-1), mk(1.5), mk(undefined)]), [0, 0, 0], 'valori non validi ignorati');
+  }
+
+  // chartSpans: tratti del grafico (giorno, settimana da lunedì o mese, in ora locale) con la prima prova e l'ultima di ognuno; l'unità è la più fine che dà al massimo CHART_MAX_DAYS giorni, poi CHART_MAX_WEEKS settimane, altrimenti mesi
+  {
+    assert.deepStrictEqual(T.chartSpans([]), { unit: 'day', spans: [] });
+    const mk = (when) => ({ score: 'A', mode: 'timed', percent: 50, stars: 1, bpm: null, at: when });
+    const cover = (r, n) => r.spans.every((s, i) => s.from <= s.to && (i === 0 ? s.from === 0 : s.from === r.spans[i - 1].to + 1)) && r.spans[r.spans.length - 1].to === n - 1;
+    // 5 prove in 2 giorni: righe per giorno, due tratti
+    const a = [mk(at(2026, 12, 1, 9)), mk(at(2026, 12, 1, 10)), mk(at(2026, 12, 1, 22)), mk(at(2026, 12, 3, 8)), mk(at(2026, 12, 3, 9))];
+    const ra = T.chartSpans(a);
+    assert.strictEqual(ra.unit, 'day');
+    assert.deepStrictEqual(ra.spans.map((s) => [s.from, s.to]), [[0, 2], [3, 4]]);
+    assert.deepStrictEqual(ra.spans.map((s) => s.key), [T.dayKey(a[0].at), T.dayKey(a[3].at)]);
+    assert.strictEqual(ra.spans[1].at, a[3].at);
+    assert.ok(cover(ra, a.length));
+    // una sola prova: un tratto
+    assert.deepStrictEqual(T.chartSpans([a[0]]).spans.map((s) => [s.from, s.to]), [[0, 0]]);
+    // 7 giorni diversi: ancora giorni; 8 giorni diversi in 2 settimane: settimane
+    const days = (n) => Array.from({ length: n }, (_, i) => mk(at(2026, 11, 2 + i, 12)));
+    assert.strictEqual(T.chartSpans(days(7)).unit, 'day');
+    const rw = T.chartSpans(days(8));
+    assert.strictEqual(rw.unit, 'week');
+    assert.deepStrictEqual(rw.spans.map((s) => [s.from, s.to]), [[0, 6], [7, 7]], 'il lunedì 2/11 apre la settimana, il lunedì 9/11 la seguente');
+    // la settimana comincia di lunedì (in ora locale): domenica 15/11/2026 e lunedì 16/11/2026 sono settimane diverse
+    const sw = T.chartSpans([...days(8), mk(at(2026, 11, 9, 13)), mk(at(2026, 11, 15, 23)), mk(at(2026, 11, 16, 0))]);
+    assert.strictEqual(sw.unit, 'week');
+    assert.ok(sw.spans.length >= 3 && cover(sw, 11));
+    // più di 8 settimane: mesi
+    const wk = (n) => Array.from({ length: n }, (_, i) => mk(at(2026, 1, 1 + 7 * i, 12)));
+    assert.strictEqual(T.chartSpans(wk(8)).unit, 'week');
+    const rm = T.chartSpans(wk(9));
+    assert.strictEqual(rm.unit, 'month');
+    assert.ok(cover(rm, 9));
+    assert.deepStrictEqual(rm.spans.map((s) => s.key), ['2026-01', '2026-02']); // 9 settimane da giovedì 1/1: l'ultima è il 26/2
+    // una prova per tratto al massimo quanti sono i valori distinti dell'unità: nessun tratto vuoto
+    assert.ok(rm.spans.every((s) => s.to >= s.from));
+  }
+
   // chartFloor: il minimo dell'asse del grafico; la parte bassa dove non ci sono valori non si mostra (multipli di 10, 5 punti di margine, sempre almeno 20 punti di altezza, mai sotto 0)
   assert.strictEqual(T.chartFloor([]), 0);
   assert.strictEqual(T.chartFloor([0, 50, 100]), 0);

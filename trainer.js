@@ -879,6 +879,37 @@
     return history.filter((h) => h.score === score).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).slice(-last);
   }
 
+  // Quante prove della serie hanno 1, 2, 3 stelle ([n1, n2, n3]); le prove senza stelle e i valori non validi non contano.
+  function starCounts(series) {
+    const c = [0, 0, 0];
+    series.forEach((r) => { if (r.stars === 1 || r.stars === 2 || r.stars === 3) c[r.stars - 1]++; });
+    return c;
+  }
+
+  // Tratti del grafico: la serie (già in ordine di data) divisa per giorno, settimana (da lunedì) o mese, in ora locale. L'unità è la più fine che dà al massimo
+  // CHART_MAX_DAYS giorni, altrimenti CHART_MAX_WEEKS settimane, altrimenti mesi. Ogni tratto: { key, from, to (indici inclusi), at (data della prima prova) }.
+  const CHART_MAX_DAYS = 7, CHART_MAX_WEEKS = 8;
+  function chartSpans(series) {
+    const keyOf = {
+      day: (iso) => dayKey(iso),
+      week: (iso) => dayKey(weekStart(new Date(iso)).toISOString()),
+      month: (iso) => dayKey(iso).slice(0, 7),
+    };
+    const split = (unit) => {
+      const spans = [];
+      series.forEach((r, i) => {
+        const key = keyOf[unit](r.at), last = spans[spans.length - 1];
+        if (last && last.key === key) last.to = i; else spans.push({ key, from: i, to: i, at: r.at });
+      });
+      return spans;
+    };
+    const days = split('day');
+    if (days.length <= CHART_MAX_DAYS) return { unit: 'day', spans: days };
+    const weeks = split('week');
+    if (weeks.length <= CHART_MAX_WEEKS) return { unit: 'week', spans: weeks };
+    return { unit: 'month', spans: split('month') };
+  }
+
   // Minimo dell'asse del grafico (percentuali): sotto il valore più basso, a multipli di 10 con almeno 5 punti di margine; altezza minima 20 punti, mai sotto 0. Senza valori: 0.
   function chartFloor(percents) {
     if (!percents.length) return 0;
@@ -935,7 +966,7 @@
     return out;
   }
 
-  const api = { DURATIONS, SCORE_CATEGORIES, groupByCategory, noteName, noteNameIt, parseToken, parseExercise, targetsOf, buildTargets, targetsFromSteps, CHORD_TYPES, INVERSIONS_IT, maxInversion, chordAnalyze, chordSymbol, chordMidis, chordInfo, labelOf, focusOf, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, DELETED_MAX, RUN_MAX, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, dayKey, seriesFor, chartFloor, streak, weekStart, weekGoal, startsOn, firstGroup, beatOfBar, countdownAt, countInCue, barAt, beatAt, beatInBar, playheadAt, bridgeAnchors, KEYBOARD_SIZES, keyboardLayout, keyPosition, RESTART_WINDOW_MS, restartKeys, restartAvailable, RestartGesture, outOfRange, keyGuide, sanitizeSettings, stemOwner, beamClips, LATENCY_SETTLE_MS, LATENCY_TOL_MS, latencySettled, audibleMs, runDigest, noteStatsAcc };
+  const api = { DURATIONS, SCORE_CATEGORIES, groupByCategory, noteName, noteNameIt, parseToken, parseExercise, targetsOf, buildTargets, targetsFromSteps, CHORD_TYPES, INVERSIONS_IT, maxInversion, chordAnalyze, chordSymbol, chordMidis, chordInfo, labelOf, focusOf, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, DELETED_MAX, RUN_MAX, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, dayKey, seriesFor, starCounts, chartSpans, CHART_MAX_DAYS, CHART_MAX_WEEKS, chartFloor, streak, weekStart, weekGoal, startsOn, firstGroup, beatOfBar, countdownAt, countInCue, barAt, beatAt, beatInBar, playheadAt, bridgeAnchors, KEYBOARD_SIZES, keyboardLayout, keyPosition, RESTART_WINDOW_MS, restartKeys, restartAvailable, RestartGesture, outOfRange, keyGuide, sanitizeSettings, stemOwner, beamClips, LATENCY_SETTLE_MS, LATENCY_TOL_MS, latencySettled, audibleMs, runDigest, noteStatsAcc };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Trainer = api;
 
