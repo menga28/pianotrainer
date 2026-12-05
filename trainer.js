@@ -119,43 +119,90 @@
       .map((x) => x.t);
   }
 
-  // Tipi di accordo riconosciuti, in stato fondamentale: intervalli in semitoni dalla tonica (la nota più grave) e suffisso della sigla.
+  // Tipi di accordo riconosciuti, in stato fondamentale: intervalli in semitoni dalla tonica (la nota più grave, anche oltre l'ottava per la nona), suffisso della sigla,
+  // formula in gradi (degrees, in ordine: deve dare gli stessi semitoni di intervals) e nota di colore (come suona). L'ORDINE conta: è la priorità del riconoscimento dei rivolti ambigui (vedi chordAnalyze).
   const CHORD_TYPES = [
-    { id: 'maj', suffix: '', nameIt: 'maggiore', intervals: [0, 4, 7] },
-    { id: 'min', suffix: 'm', nameIt: 'minore', intervals: [0, 3, 7] },
-    { id: 'dim', suffix: 'dim', nameIt: 'diminuito', intervals: [0, 3, 6] },
-    { id: 'aug', suffix: 'aug', nameIt: 'aumentato', intervals: [0, 4, 8] },
-    { id: 'sus2', suffix: 'sus2', nameIt: 'sospeso 2', intervals: [0, 2, 7] },
-    { id: 'sus4', suffix: 'sus4', nameIt: 'sospeso 4', intervals: [0, 5, 7] },
-    { id: '7', suffix: '7', nameIt: 'di settima (dominante)', intervals: [0, 4, 7, 10] },
-    { id: 'maj7', suffix: 'maj7', nameIt: 'settima maggiore', intervals: [0, 4, 7, 11] },
-    { id: 'm7', suffix: 'm7', nameIt: 'minore con settima', intervals: [0, 3, 7, 10] },
+    { id: 'maj', suffix: '', nameIt: 'maggiore', intervals: [0, 4, 7], degrees: '1 3 5', color: 'Stabile e luminoso: è l\'accordo «di casa», allegro e risolto.' },
+    { id: 'min', suffix: 'm', nameIt: 'minore', intervals: [0, 3, 7], degrees: '1 b3 5', color: 'Stabile ma più scuro e malinconico: la terza più bassa cambia il carattere.' },
+    { id: 'dim', suffix: 'dim', nameIt: 'diminuito', intervals: [0, 3, 6], degrees: '1 b3 b5', color: 'Teso e instabile, vuole risolvere: due terze minori impilate.' },
+    { id: 'aug', suffix: 'aug', nameIt: 'aumentato', intervals: [0, 4, 8], degrees: '1 3 #5', color: 'Sospeso e sognante, senza una direzione: due terze maggiori impilate. Si scrive anche C+.' },
+    { id: 'sus2', suffix: 'sus2', nameIt: 'sospeso 2', intervals: [0, 2, 7], degrees: '1 2 5', color: 'Aperto e leggero: la seconda prende il posto della terza, quindi non è né maggiore né minore.' },
+    { id: 'sus4', suffix: 'sus4', nameIt: 'sospeso 4', intervals: [0, 5, 7], degrees: '1 4 5', color: 'In attesa: la quarta spinge a tornare sulla terza (sus = sospeso).' },
+    { id: '7', suffix: '7', nameIt: 'di settima (dominante)', intervals: [0, 4, 7, 10], degrees: '1 3 5 b7', color: 'Tensione che chiede di risolvere: è l\'accordo del blues e del rock\'n\'roll.' },
+    { id: 'maj7', suffix: 'maj7', nameIt: 'settima maggiore', intervals: [0, 4, 7, 11], degrees: '1 3 5 7', color: 'Morbido, elegante e un po\' jazz: stabile, con la settima che brilla sopra.' },
+    { id: 'm7', suffix: 'm7', nameIt: 'minore con settima', intervals: [0, 3, 7, 10], degrees: '1 b3 5 b7', color: 'Minore dolce e rilassato, più morbido del semplice minore.' },
+    { id: 'm7b5', suffix: 'm7b5', nameIt: 'semidiminuito', intervals: [0, 3, 6, 10], degrees: '1 b3 b5 b7', color: 'Cupo e inquieto, ma meno del diminuito: nel jazz porta verso un accordo minore (si scrive anche ø).' },
+    { id: 'dim7', suffix: 'dim7', nameIt: 'diminuito di settima', intervals: [0, 3, 6, 9], degrees: '1 b3 b5 bb7', color: 'Il più teso: quattro note a distanza di terza minore, come in un film del terrore. Simmetrico: ogni rivolto è un altro dim7.' },
+    { id: '6', suffix: '6', nameIt: 'maggiore con sesta', intervals: [0, 4, 7, 9], degrees: '1 3 5 6', color: 'Maggiore caldo e rilassato, di chiusura: la sesta aggiunge dolcezza senza tensione.' },
+    { id: 'm6', suffix: 'm6', nameIt: 'minore con sesta', intervals: [0, 3, 7, 9], degrees: '1 b3 5 6', color: 'Minore con una luce dentro: un po\' misterioso, da colonna sonora.' },
+    { id: '7sus4', suffix: '7sus4', nameIt: 'sospeso 4 con settima', intervals: [0, 5, 7, 10], degrees: '1 4 5 b7', color: 'Come il 7, ma senza la terza: aperto e fluttuante, con la tensione della settima.' },
+    { id: 'add9', suffix: 'add9', nameIt: 'maggiore con nona aggiunta', intervals: [0, 4, 7, 14], degrees: '1 3 5 9', color: 'Brillante e moderno, tipico del pop: la nona (la seconda un\'ottava sopra) colora la triade senza la settima.' },
+    { id: '9', suffix: '9', nameIt: 'di nona (dominante)', intervals: [0, 4, 7, 10, 14], degrees: '1 3 5 b7 9', color: 'Un 7 più ricco e grasso: groove di funk, soul e blues.' },
+    { id: '6/9', suffix: '6/9', nameIt: 'sesta e nona', intervals: [0, 4, 7, 9, 14], degrees: '1 3 5 6 9', color: 'Maggiore pieno e disteso, senza tensione: finale tipico del jazz.' },
   ];
 
-  // Sigla di un accordo in stato fondamentale ("C", "Am", "G7"); null per tutto il resto (rivolti, note raddoppiate, altri tipi), meglio nessun nome che uno sbagliato.
-  function chordSymbol(midis) {
+  const INVERSIONS_IT = ['stato fondamentale', 'primo rivolto', 'secondo rivolto', 'terzo rivolto'];
+  const typeOf = (id) => CHORD_TYPES.find((c) => c.id === id);
+
+  // Il rivolto più alto che si propone per un tipo: una nota in meno dell'accordo, al massimo 3; la nona (oltre l'ottava) non va mai al basso,
+  // quindi add9 arriva al 2° rivolto; null se il tipo non esiste.
+  function maxInversion(id) {
+    const type = typeOf(id);
+    return type ? Math.min(type.intervals.filter((v) => v < 12).length - 1, 3) : null;
+  }
+
+  // Legge un insieme di note (MIDI, in qualunque ordine) come accordo: {pc, id, inversion, bass, symbol} oppure null. Regole, in quest'ordine:
+  //  1. servono almeno 3 note con classi di nota tutte diverse (una nota raddoppiata all'ottava: nessun nome);
+  //  2. se la nota più grave è la tonica di un tipo, è lo stato fondamentale (C E G A = C6, non Am7/C; C Eb Gb A = Cdim7);
+  //  3. altrimenti è un rivolto con basso slash: tra le letture possibili vince il tipo che sta prima in CHORD_TYPES (E G A C = Am7/E, non C6/E).
+  // Perciò dim7 e aug (simmetrici) si leggono sempre in stato fondamentale sul basso (Eb Gb A C = D#dim7). Le sigle usano i diesis, come noteName.
+  //TODO: ortografia solo con i diesis (D#dim7, non Ebdim7; C/D# e non C/Eb): coerente con noteName ma non quella musicalmente corretta per le tonalità con i bemolli; servirebbe scegliere diesis o bemolli per tonalità.
+  function chordAnalyze(midis) {
     if (midis.length < 3) return null;
-    const s = midis.slice().sort((x, y) => x - y);
-    const iv = s.map((m) => m - s[0]).join();
-    const type = CHORD_TYPES.find((c) => c.intervals.join() === iv);
-    return type ? NAMES_EN[s[0] % 12] + type.suffix : null;
+    const s = midis.slice().sort((x, y) => x - y), pcs = s.map((m) => m % 12), bass = pcs[0];
+    if (new Set(pcs).size !== pcs.length) return null;
+    const key = pcs.slice().sort((x, y) => x - y).join();
+    const fits = (type, root) => type.intervals.map((v) => (root + v) % 12).sort((x, y) => x - y).join() === key;
+    let type = CHORD_TYPES.find((c) => fits(c, bass)), root = bass;
+    if (!type) {
+      for (const c of CHORD_TYPES) {
+        const r = pcs.find((p) => fits(c, p));
+        if (r !== undefined) { type = c; root = r; break; }
+      }
+    }
+    if (!type) return null;
+    const inversion = type.intervals.map((v) => (root + v) % 12).indexOf(bass);
+    return { pc: root, id: type.id, inversion, bass, symbol: NAMES_EN[root] + type.suffix + (inversion ? '/' + NAMES_EN[bass] : '') };
   }
 
-  // Le note di un accordo di quel tipo con la tonica data (MIDI); null se il tipo non esiste.
-  function chordMidis(rootMidi, id) {
-    const type = CHORD_TYPES.find((c) => c.id === id);
-    return type ? type.intervals.map((v) => rootMidi + v) : null;
+  // Sigla di un accordo ("C", "Am", "G7", "C/E"); null se non è un accordo del catalogo (vedi chordAnalyze per le regole), meglio nessun nome che uno sbagliato.
+  function chordSymbol(midis) {
+    const a = chordAnalyze(midis);
+    return a ? a.symbol : null;
   }
 
-  // Per la scheda Teoria: sigla, nome in italiano, note (lettere e sillabe, senza ottava) e MIDI; pc = tonica 0-11 (0 = C), base = MIDI del Do da cui parte la tonica (default 60 = Do centrale, 48 = ottava del basso).
-  function chordInfo(pc, id, base = 60) {
-    const midis = chordMidis(base + pc, id);
+  // Le note di un accordo di quel tipo con la tonica data (MIDI), dal basso; rivolto 0 = stato fondamentale, n = le prime n note alzate di un'ottava (il basso resta dov'è, nella sua ottava).
+  // null se il tipo non esiste o il rivolto non è un intero tra 0 e maxInversion.
+  function chordMidis(rootMidi, id, inversion = 0) {
+    const type = typeOf(id);
+    if (!type || !Number.isInteger(inversion) || inversion < 0 || inversion > maxInversion(id)) return null;
+    return type.intervals.map((v, i) => rootMidi + v + (i < inversion ? 12 : 0)).sort((x, y) => x - y);
+  }
+
+  // Per la scheda Teoria: sigla scelta (con basso slash se è un rivolto), nome in italiano, note dal basso (lettere e sillabe, senza ottava) e MIDI; pc = tonica 0-11 (0 = C),
+  // base = MIDI del Do da cui parte la tonica (default 60 = Do centrale, 48 = ottava del basso), inversion = rivolto (0-3).
+  // readAs = come la leggerebbe chordSymbol se diverso da symbol (rivolti ambigui, es. C6/E = Am7/E), altrimenti null.
+  function chordInfo(pc, id, base = 60, inversion = 0) {
+    const midis = chordMidis(base + pc, id, inversion);
     if (!midis) return null;
-    const type = CHORD_TYPES.find((c) => c.id === id);
+    const type = typeOf(id);
     const strip = (n) => n.replace(/\d+$/, '');
+    const symbol = NAMES_EN[pc] + type.suffix + (inversion ? '/' + NAMES_EN[midis[0] % 12] : '');
+    const read = chordSymbol(midis);
     return {
-      symbol: NAMES_EN[pc] + type.suffix, nameIt: NAMES_IT[pc] + ' ' + type.nameIt, midis,
+      symbol, nameIt: NAMES_IT[pc] + ' ' + type.nameIt, midis,
       notes: midis.map((m) => strip(noteName(m))), notesIt: midis.map((m) => strip(noteNameIt(m))),
+      inversion, inversionIt: INVERSIONS_IT[inversion], readAs: read === symbol ? null : read,
     };
   }
 
@@ -824,7 +871,7 @@
     return out;
   }
 
-  const api = { DURATIONS, SCORE_CATEGORIES, groupByCategory, noteName, noteNameIt, parseToken, parseExercise, targetsOf, buildTargets, targetsFromSteps, CHORD_TYPES, chordSymbol, chordMidis, chordInfo, labelOf, focusOf, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, DELETED_MAX, RUN_MAX, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, dayKey, seriesFor, chartFloor, streak, weekStart, weekGoal, startsOn, firstGroup, beatOfBar, countdownAt, countInCue, barAt, beatAt, beatInBar, playheadAt, bridgeAnchors, KEYBOARD_SIZES, keyboardLayout, keyPosition, RESTART_WINDOW_MS, restartKeys, restartAvailable, RestartGesture, outOfRange, keyGuide, sanitizeSettings };
+  const api = { DURATIONS, SCORE_CATEGORIES, groupByCategory, noteName, noteNameIt, parseToken, parseExercise, targetsOf, buildTargets, targetsFromSteps, CHORD_TYPES, INVERSIONS_IT, maxInversion, chordAnalyze, chordSymbol, chordMidis, chordInfo, labelOf, focusOf, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, DELETED_MAX, RUN_MAX, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, dayKey, seriesFor, chartFloor, streak, weekStart, weekGoal, startsOn, firstGroup, beatOfBar, countdownAt, countInCue, barAt, beatAt, beatInBar, playheadAt, bridgeAnchors, KEYBOARD_SIZES, keyboardLayout, keyPosition, RESTART_WINDOW_MS, restartKeys, restartAvailable, RestartGesture, outOfRange, keyGuide, sanitizeSettings };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Trainer = api;
 })(typeof window !== 'undefined' ? window : globalThis);
