@@ -1579,4 +1579,40 @@ const at = (i) => 10000 + targets[i].beat * 1000;
   }
 }
 
+// --- travi e aste delle note legate sugli spartiti OSMD (geometria in unità dello SVG)
+{
+  // stemOwner: la nota la cui testa sta sotto l'asta (x dentro la testa, y a contatto); null se nessuna
+  const head = (x, y) => ({ x, y, width: 10, height: 8 });
+  const heads = [[head(0, 50)], [head(20, 30), head(20, 38)], []];
+  assert.strictEqual(T.stemOwner({ x: 9.5, y1: 10, y2: 54 }, heads), 0, 'asta sul bordo destro della testa');
+  assert.strictEqual(T.stemOwner({ x: 21, y1: 5, y2: 40 }, heads), 1, 'accordo: una sola asta per due teste');
+  assert.strictEqual(T.stemOwner({ x: 40, y1: 5, y2: 40 }, heads), null, 'nessuna testa a quella x (nota legata dalla precedente)');
+  assert.strictEqual(T.stemOwner({ x: 5, y1: 100, y2: 140 }, heads), null, 'x giusta ma asta lontana in verticale');
+  assert.strictEqual(T.stemOwner({ x: 5, y1: 10, y2: 40 }, []), null, 'nessuna nota');
+
+  // beamClips: un tratto di trave per nota, da metà strada dall'asta precedente a metà strada dalla successiva
+  const sp = (i, x) => ({ i, x });
+  let c = T.beamClips({ x: 10, width: 60 }, [sp(0, 10), sp(1, 40), sp(2, 70)]);
+  assert.deepStrictEqual(c, [{ i: 0, from: 8, to: 25 }, { i: 1, from: 25, to: 55 }, { i: 2, from: 55, to: 72 }]);
+  // i tratti si toccano senza buchi né sovrapposizioni e coprono tutta la trave
+  c.slice(1).forEach((s, k) => assert.strictEqual(s.from, c[k].to));
+  // aste fuori dalla trave (altro gruppo) o in disordine
+  c = T.beamClips({ x: 10, width: 60 }, [sp(2, 70), sp(9, 200), sp(0, 10), sp(1, 40), sp(7, -50)]);
+  assert.deepStrictEqual(c.map((s) => s.i), [0, 1, 2]);
+  // tratto breve (uncino di semicroma): solo l'asta a cui è attaccato
+  assert.deepStrictEqual(T.beamClips({ x: 31, width: 9 }, [sp(0, 10), sp(1, 40), sp(2, 70)]), [{ i: 1, from: 29, to: 42 }]);
+  // la stessa nota con due aste (voci o accordi) conta una volta
+  assert.deepStrictEqual(T.beamClips({ x: 10, width: 30 }, [sp(0, 10), sp(0, 10.5), sp(1, 40)]).map((s) => s.i), [0, 1]);
+  // nota legata dalla precedente (i = null): la sua asta divide la trave ma il suo tratto non si colora, e non rubo la metà alla nota accanto
+  c = T.beamClips({ x: 10, width: 60 }, [sp(null, 10), sp(1, 40), sp(2, 70)]);
+  assert.deepStrictEqual(c, [{ i: 1, from: 25, to: 55 }, { i: 2, from: 55, to: 72 }]);
+  c = T.beamClips({ x: 10, width: 90 }, [sp(0, 10), sp(null, 40), sp(null, 70), sp(null, 100)]);
+  assert.deepStrictEqual(c, [{ i: 0, from: 8, to: 25 }], 'catena di legature: solo la prima nota è colorata');
+  // più aste senza nota non si fondono tra loro
+  c = T.beamClips({ x: 10, width: 90 }, [sp(0, 10), sp(null, 40), sp(1, 70), sp(null, 100)]);
+  assert.deepStrictEqual(c, [{ i: 0, from: 8, to: 25 }, { i: 1, from: 55, to: 85 }]);
+  assert.deepStrictEqual(T.beamClips({ x: 10, width: 60 }, []), []);
+  assert.deepStrictEqual(T.beamClips({ x: 10, width: 60 }, [sp(null, 10), sp(null, 40)]), []);
+}
+
 console.log('tutti i test passati');

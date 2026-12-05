@@ -575,36 +575,36 @@ async function loadOsmd(entry, seq) {
 }
 
 // Nelle note legate l'asta e la trave non stanno nel gruppo della nota: sono elementi a parte (path.vf-stem fuori da .vf-stavenote e path.vf-beam).
-// L'asta si assegna alla nota la cui testa le sta sotto; la trave si copia sopra l'originale, una copia per nota, ritagliata sulla metà di trave
-// intorno alla sua asta (da metà strada dall'asta precedente a metà strada dalla successiva). Ritorna [{ el, i }]: elementi da colorare come la nota i.
-//TODO: aste e travi verificate solo con coppie e quartine di crome nei due spartiti in spartiti/ (stessa battuta, un rigo): non provate travi che attraversano le battute, travi doppie (semicrome) o con accordi
+// L'asta si assegna alla nota la cui testa le sta sotto (T.stemOwner); la trave si copia sopra l'originale, una copia per nota, ritagliata sulla metà di trave
+// intorno alla sua asta (T.beamClips). Le aste senza nota da colorare (note legate dalla precedente) dividono la trave ma restano nere come la loro testa.
+// Ritorna [{ el, i }]: elementi da colorare come la nota i.
+// Verificato in Chromium headless (vedi docs/claude/spartiti-osmd.md): crome e semicrome (doppia trave, uncini, puntate), accordi anche con seconde, pause nel gruppo, rigo del basso,
+// terzine, due voci sullo stesso rigo, note legate (anche a catena). OSMD 3.0.0 non disegna travi tra battute né tra righe (anche se il MusicXML le chiede).
+//TODO: travi tra righe diverse (sistemi), travi tra i due righi (cross-staff) e note con le aste di versi opposti nella stessa trave non provate: OSMD 3.0.0 non le disegna dal MusicXML provato, da ricontrollare se si aggiorna OSMD
 function beamParts(svg, els) {
   const NS = 'http://www.w3.org/2000/svg', parts = [], stems = [];
   const heads = els.map((gs) => gs.flatMap((g) => [...g.querySelectorAll('path.vf-notehead')].map((h) => h.getBBox())));
   svg.querySelectorAll('path.vf-stem').forEach((el) => {
     if (el.closest('.vf-stavenote')) return;
-    const sb = el.getBBox(), x = sb.x + sb.width / 2;
-    const i = heads.findIndex((hs) => hs.some((h) => x >= h.x - 2 && x <= h.x + h.width + 2 && sb.y <= h.y + h.height + 3 && sb.y + sb.height >= h.y - 3));
-    if (i >= 0) { parts.push({ el, i }); stems.push({ i, x, y1: sb.y, y2: sb.y + sb.height }); }
+    const sb = el.getBBox(), st = { x: sb.x + sb.width / 2, y1: sb.y, y2: sb.y + sb.height };
+    const i = T.stemOwner(st, heads);
+    if (i !== null) parts.push({ el, i });
+    stems.push({ ...st, i });
   });
   let defs = null, n = 0;
   svg.querySelectorAll('path.vf-beam').forEach((beam) => {
-    const bb = beam.getBBox(), owners = [];
-    stems.forEach((st) => {
-      if (st.x >= bb.x - 1 && st.x <= bb.x + bb.width + 1 && st.y1 <= bb.y + bb.height + 2 && st.y2 >= bb.y - 2 && !owners.some((o) => o.i === st.i)) owners.push(st);
-    });
-    owners.sort((a, b) => a.x - b.x);
-    owners.forEach((o, k) => {
-      const from = k === 0 ? bb.x - 2 : (owners[k - 1].x + o.x) / 2, to = k === owners.length - 1 ? bb.x + bb.width + 2 : (o.x + owners[k + 1].x) / 2;
+    const bb = beam.getBBox();
+    const near = stems.filter((st) => st.y1 <= bb.y + bb.height + 2 && st.y2 >= bb.y - 2);
+    T.beamClips(bb, near).forEach((c) => {
       if (!defs) { defs = document.createElementNS(NS, 'defs'); svg.insertBefore(defs, svg.firstChild); }
       const id = 'beamclip' + (n++), cp = document.createElementNS(NS, 'clipPath'), r = document.createElementNS(NS, 'rect');
       cp.setAttribute('id', id);
-      r.setAttribute('x', from); r.setAttribute('y', bb.y - 2); r.setAttribute('width', to - from); r.setAttribute('height', bb.height + 4);
+      r.setAttribute('x', c.from); r.setAttribute('y', bb.y - 2); r.setAttribute('width', c.to - c.from); r.setAttribute('height', bb.height + 4);
       cp.appendChild(r); defs.appendChild(cp);
       const copy = beam.cloneNode(false);
       copy.removeAttribute('id'); copy.setAttribute('class', 'beamseg'); copy.setAttribute('clip-path', `url(#${id})`);
       beam.after(copy);
-      parts.push({ el: copy, i: o.i });
+      parts.push({ el: copy, i: c.i });
     });
   });
   return parts;

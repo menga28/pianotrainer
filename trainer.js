@@ -575,6 +575,30 @@
     });
   }
 
+  // Spartiti OSMD, note legate: l'asta (stem: {x, y1, y2}, x al centro) appartiene alla nota la cui testa le sta sotto.
+  // heads[i] = rettangoli {x, y, width, height} delle teste della nota i. Ritorna l'indice della nota, null se nessuna (es. nota legata dalla precedente, non disegnata come bersaglio).
+  function stemOwner(stem, heads) {
+    const i = heads.findIndex((hs) => hs.some((h) => stem.x >= h.x - 2 && stem.x <= h.x + h.width + 2 && stem.y1 <= h.y + h.height + 3 && stem.y2 >= h.y - 3));
+    return i >= 0 ? i : null;
+  }
+
+  // Una trave (beam: {x, width}) si colora a tratti, uno per nota: da metà strada dall'asta precedente a metà strada dalla successiva
+  // (il primo e l'ultimo tratto arrivano 2 oltre il bordo della trave). stems = [{ i, x }] con i = nota dell'asta o null se l'asta non ha una nota da colorare:
+  // un'asta così divide comunque la trave ma il suo tratto non si colora (resta com'è, come la sua testa). Aste fuori dalla trave si ignorano;
+  // una nota con più aste conta una volta. Ritorna [{ i, from, to }] in ordine di x.
+  function beamClips(beam, stems) {
+    const owners = [];
+    stems.filter((s) => s.x >= beam.x - 1 && s.x <= beam.x + beam.width + 1).sort((a, b) => a.x - b.x).forEach((s) => {
+      if (s.i === null || !owners.some((o) => o.i === s.i)) owners.push(s);
+    });
+    const out = [];
+    owners.forEach((o, k) => {
+      if (o.i === null) return;
+      out.push({ i: o.i, from: k === 0 ? beam.x - 2 : (owners[k - 1].x + o.x) / 2, to: k === owners.length - 1 ? beam.x + beam.width + 2 : (o.x + owners[k + 1].x) / 2 });
+    });
+    return out;
+  }
+
   // Guida sulla tastiera: il tasto da premere «ora» e quello «dopo». La nota è la prima ancora da suonare (pending).
   // beat = battito corrente (null in modalità «aspetta»: la nota è subito «ora»); a tempo diventa «ora» da leadBeats battiti prima del suo istante, prima è solo «dopo».
   // now e next sono elenchi di note: tutte quelle del gruppo (accordo e melodia insieme, vedi focusOf), vuoti se non c'è nulla.
@@ -871,7 +895,7 @@
     return out;
   }
 
-  const api = { DURATIONS, SCORE_CATEGORIES, groupByCategory, noteName, noteNameIt, parseToken, parseExercise, targetsOf, buildTargets, targetsFromSteps, CHORD_TYPES, INVERSIONS_IT, maxInversion, chordAnalyze, chordSymbol, chordMidis, chordInfo, labelOf, focusOf, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, DELETED_MAX, RUN_MAX, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, dayKey, seriesFor, chartFloor, streak, weekStart, weekGoal, startsOn, firstGroup, beatOfBar, countdownAt, countInCue, barAt, beatAt, beatInBar, playheadAt, bridgeAnchors, KEYBOARD_SIZES, keyboardLayout, keyPosition, RESTART_WINDOW_MS, restartKeys, restartAvailable, RestartGesture, outOfRange, keyGuide, sanitizeSettings };
+  const api = { DURATIONS, SCORE_CATEGORIES, groupByCategory, noteName, noteNameIt, parseToken, parseExercise, targetsOf, buildTargets, targetsFromSteps, CHORD_TYPES, INVERSIONS_IT, maxInversion, chordAnalyze, chordSymbol, chordMidis, chordInfo, labelOf, focusOf, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, DELETED_MAX, RUN_MAX, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, dayKey, seriesFor, chartFloor, streak, weekStart, weekGoal, startsOn, firstGroup, beatOfBar, countdownAt, countInCue, barAt, beatAt, beatInBar, playheadAt, bridgeAnchors, KEYBOARD_SIZES, keyboardLayout, keyPosition, RESTART_WINDOW_MS, restartKeys, restartAvailable, RestartGesture, outOfRange, keyGuide, sanitizeSettings, stemOwner, beamClips };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Trainer = api;
 })(typeof window !== 'undefined' ? window : globalThis);
