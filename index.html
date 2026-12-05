@@ -397,7 +397,7 @@
     <button id="stop" class="stop" disabled>Ferma</button>
     <label class="mini">Dalla battuta <input id="from" type="number" min="1" value="1" inputmode="numeric"></label>
     <label class="mini">Alla battuta <input id="to" type="number" min="1" value="1" inputmode="numeric"></label>
-    <button id="rangeall" type="button" hidden title="Toglie la selezione: il brano intero, dalla prima all'ultima battuta">Tutto il brano</button>
+    <label class="mini switch" id="rangebox" title="Spento: si suona tutto il brano. Riacceso: tornano le battute scelte."><input id="rangeon" type="checkbox" role="switch" autocomplete="off" disabled><span>Selezione</span></label>
     <label class="mini switch"><input id="loop" type="checkbox" role="switch" autocomplete="off"><span>Ripeti</span></label>
     <label class="mini" id="gapbox" hidden>Respiro <input id="loopgap" type="number" min="0" max="4" value="1" inputmode="numeric"> battiti</label>
     <label class="mini">Conta <input id="countn" type="number" min="1" max="8" value="4" inputmode="numeric"> battiti</label>
@@ -503,7 +503,7 @@
   <li>Scegli le battute con i campi «Dalla battuta» e «Alla battuta», oppure <b>trascina sullo spartito</b>: una fascia grigia mostra l'intervallo (un clic singolo imposta solo la partenza).</li>
   <li>Attiva <b>Ripeti</b>: l'intervallo gira in continuo, in «Aspetta» e a tempo.</li>
   <li><b>Respiro</b> sono i battiti di pausa tra un giro e l'altro.</li>
-  <li>Per <b>togliere la selezione</b> premi «Tutto il brano» (compare accanto ai campi solo quando c'è una selezione): torna l'intero spartito.</li>
+  <li>L'interruttore <b>Selezione</b> toglie e rimette la selezione: spento si suona tutto il brano, riacceso tornano le stesse battute. Sceglierne altre la sostituisce.</li>
 </ol>
 <p>A tempo ogni giro finisce al confine dell'intervallo (le note non suonate sono mancate) e riparte con i colori azzerati; l'elenco dei giri mostra il punteggio di ognuno. I giri su intervallo non si salvano e non toccano record e progressi. Intervallo e «Ripeti» si ricordano alla riapertura.</p>
 </details>
@@ -805,6 +805,7 @@ let audio = null, midiAccess = null, flash = null;
 let clickBus = null, clickOscs = [];
 let anchors = [], staveYs = [], playEl = null, beatEls = [], lastBeatKey = '';
 // Ripartenza: battuta da cui parte la prova (da 1), battito di inizio di ogni battuta e riquadri delle battute nello SVG (null se non disponibili).
+let savedRange = null; // selezione messa da parte dall'interruttore «Selezione» spento
 let fromBar = 1, toBar = 1, barStarts = [0], bars = null, countShown = '';
 // Ripeti: giri sull'intervallo fromBar..toBar (inclusa). loopRun = { lap (da 0), recorded, p (tempi, solo a tempo), a0, scheduled, bpm, tolMs } mentre la ripetizione è in corso; lapList = punteggi dei giri della ripetizione (anche dopo lo stop, finché non ne parte un'altra).
 let loopRun = null, lapList = [];
@@ -837,7 +838,7 @@ async function loadExercise() {
     barStarts = measures.map((m) => m[0].beat); bars = null;
   }
   fromBar = 1; toBar = barStarts.length; $('from').value = 1; $('from').max = barStarts.length; $('to').value = toBar; $('to').max = barStarts.length;
-  $('rangeall').hidden = true;
+  savedRange = null; syncRangeSwitch();
   resetLaps(); infoClose();
   $('bpm').value = ex.bpm;
   buildBeats();
@@ -1380,18 +1381,29 @@ function drawStartMark(drag) {
   }
 }
 const infoOn = () => { const el = $('info'); return !!(el && el.checked); };
+// Interruttore «Selezione»: acceso = c'è una selezione attiva; spento ma attivabile = ne ricorda una; disabilitato = non ce n'è.
+function syncRangeSwitch() {
+  const on = !T.isFullRange(fromBar, toBar, barStarts.length);
+  $('rangeon').checked = on; $('rangeon').disabled = !on && !savedRange;
+  $('rangebox').title = on ? 'Acceso: si suonano solo le battute scelte. Spegni per suonare tutto il brano (la selezione si ricorda).' : savedRange ? `Riaccendi per tornare alle battute ${savedRange.from}–${savedRange.to}.` : 'Nessuna selezione: tocca una battuta o trascina sullo spartito per sceglierne.';
+}
 function setRange(a, b) {
   const r = T.normalizeRange(a, b, barStarts.length);
   fromBar = r.from; toBar = r.to;
   $('from').value = fromBar; $('to').value = toBar;
-  $('rangeall').hidden = T.isFullRange(fromBar, toBar, barStarts.length);
+  if (!T.isFullRange(fromBar, toBar, barStarts.length)) savedRange = null;
+  syncRangeSwitch();
   drawStartMark();
   guideKey = ''; updateGuide(performance.now());
   if (!session) setStatus(idleStatus());
   saveSettings();
 }
 const setFromBar = (n) => setRange(n, Math.max(toBar, Math.floor(n) || 1));
-$('rangeall').onclick = () => setRange(1, barStarts.length);
+$('rangeon').onchange = () => {
+  const r = T.toggleRange({ from: fromBar, to: toBar, saved: savedRange }, barStarts.length);
+  setRange(r.from, r.to);
+  savedRange = r.saved; syncRangeSwitch();
+};
 $('from').onchange = () => setFromBar(Number($('from').value));
 $('to').onchange = () => setRange(fromBar, Math.max(fromBar, Number($('to').value)));
 ['from', 'to', 'loopgap'].forEach((id) => $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); }));

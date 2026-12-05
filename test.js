@@ -2923,4 +2923,14 @@ const refRootNames = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb'
   assert.strictEqual(T.isFullRange(1, 99, 8), true, 'fine oltre l\'ultima: si legge come l\'ultima');
 }
 
+// --- interruttore «Selezione»: si spegne (intero brano) e si riaccende ritrovando le stesse battute
+{
+  const off = T.toggleRange({ from: 3, to: 5, saved: null }, 8);
+  assert.deepStrictEqual(off, { from: 1, to: 8, saved: { from: 3, to: 5 } }, 'spegnere: intero brano, la selezione si ricorda');
+  assert.deepStrictEqual(T.toggleRange(off, 8), { from: 3, to: 5, saved: null }, 'riaccendere: stesse battute');
+  assert.deepStrictEqual(T.toggleRange({ from: 1, to: 8, saved: null }, 8), { from: 1, to: 8, saved: null }, 'niente da riaccendere: nessun cambio');
+  assert.deepStrictEqual(T.toggleRange({ from: 8, to: 8, saved: null }, 8), { from: 1, to: 8, saved: { from: 8, to: 8 } }, 'anche una battuta sola');
+  assert.deepStrictEqual(T.toggleRange({ from: 1, to: 7, saved: null }, 8), { from: 1, to: 8, saved: { from: 1, to: 7 } }, 'finisce prima dell\'ultima: è una selezione');
+}
+
 console.log('tutti i test passati');
