@@ -199,19 +199,20 @@
     return out;
   }
 
-  // Risultati iniziali: le note prima di fromBeat (ripartenza da un punto) sono 'skipped' e non contano.
-  function initialResults(targets, fromBeat) {
-    return targets.map((t) => ({ status: t.beat < fromBeat ? 'skipped' : 'pending', offsetMs: null, wrong: [] }));
+  // Risultati iniziali: le note prima di fromBeat (ripartenza da un punto) e da toBeat in poi (fine di un intervallo, esclusivo) sono 'skipped' e non contano.
+  function initialResults(targets, fromBeat, toBeat = Infinity) {
+    return targets.map((t) => ({ status: t.beat < fromBeat || t.beat >= toBeat ? 'skipped' : 'pending', offsetMs: null, wrong: [] }));
   }
 
   // Modalità «aspetta»: il cursore avanza solo con la nota giusta.
   // Un bersaglio può avere più note (accordo): conta quando le ha tutte entro chordMs; accordo e melodia dello stesso battito si risolvono in qualsiasi ordine.
   class WaitSession {
-    constructor(targets, { chordMs = CHORD_WINDOW_MS, fromBeat = 0 } = {}) {
+    constructor(targets, { chordMs = CHORD_WINDOW_MS, fromBeat = 0, toBeat = Infinity } = {}) {
       this.targets = targets;
       this.chordMs = chordMs;
       this.fromBeat = fromBeat;
-      this.results = initialResults(targets, fromBeat);
+      this.toBeat = toBeat;
+      this.results = initialResults(targets, fromBeat, toBeat);
     }
     get index() {
       const i = this.results.findIndex((r) => r.status === 'pending');
@@ -245,8 +246,9 @@
   // Gli istanti sono in millisecondi sullo stesso orologio di performance.now() / timeStamp MIDI.
   // Per un accordo l'istante valutato è quello dell'ultima nota, quella che lo completa.
   // Ripartendo da un punto (fromBeat) startMs resta l'istante del battito 0 e goMs è quello del battito fromBeat, dove finisce la conta iniziale.
+  // toBeat (esclusivo) è la fine di un intervallo di battute: le note da lì in poi non si valutano e non diventano mai «mancate».
   class TimedSession {
-    constructor(targets, { bpm, startMs, tolMs, chordMs = CHORD_WINDOW_MS, fromBeat = 0, holdFraction = HOLD_FRACTION }) {
+    constructor(targets, { bpm, startMs, tolMs, chordMs = CHORD_WINDOW_MS, fromBeat = 0, toBeat = Infinity, holdFraction = HOLD_FRACTION }) {
       this.targets = targets;
       this.holdFraction = holdFraction;
       this.beatMs = 60000 / bpm;
@@ -254,7 +256,8 @@
       this.tolMs = tolMs;
       this.chordMs = chordMs;
       this.fromBeat = fromBeat;
-      this.results = initialResults(targets, fromBeat);
+      this.toBeat = toBeat;
+      this.results = initialResults(targets, fromBeat, toBeat);
     }
     get goMs() {
       return this.startMs + this.fromBeat * this.beatMs;
@@ -267,10 +270,10 @@
       return this.startMs + this.targets[i].beat * this.beatMs;
     }
     // Oltre questo ritardo dalla nota attesa, la nota è considerata mancata.
-    // La distanza è dal battito successivo diverso: accordo e melodia sullo stesso battito scadono insieme.
+    // La distanza è dal battito successivo diverso (dentro l'intervallo): accordo e melodia sullo stesso battito scadono insieme.
     _expireMs(i) {
       const t = this.targets[i];
-      const next = this.targets.find((x) => x.beat > t.beat);
+      const next = this.targets.find((x) => x.beat > t.beat && x.beat < this.toBeat);
       const gap = next ? next.beat - t.beat : t.beats;
       return Math.max(this.tolMs, 0.5 * gap * this.beatMs);
     }
@@ -285,6 +288,15 @@
         }
       }
       this.results.forEach((r) => { if (r.holdUntil !== undefined && now >= r.holdUntil) r.holdDone = true; });
+      return changed;
+    }
+    // Fine del giro (l'intervallo è scaduto): le note ancora in attesa diventano mancate e le tenute si chiudono. Ritorna true se qualcosa è cambiato.
+    expireAll() {
+      let changed = false;
+      this.results.forEach((r) => {
+        if (r.status === 'pending') { r.status = 'missed'; changed = true; }
+        if (r.holdUntil !== undefined && !r.holdDone) { r.holdDone = true; changed = true; }
+      });
       return changed;
     }
     // Rilascio di un tasto. Una nota già presa ma lunga, lasciata prima del dovuto, diventa 'short' (ritorna {type, index, heldMs, neededMs});
@@ -356,15 +368,15 @@
     return { percent, stars: GRADE.STAR_MIN.filter((m) => percent >= m).length };
   }
 
-  // Le note del primo battito da suonare a partire da fromBeat (targets è ordinato per battito); vuoto se non ce ne sono.
-  function firstGroup(targets, fromBeat = 0) {
-    const rest = targets.filter((t) => t.beat >= fromBeat);
+  // Le note del primo battito da suonare a partire da fromBeat e prima di toBeat (targets è ordinato per battito); vuoto se non ce ne sono.
+  function firstGroup(targets, fromBeat = 0, toBeat = Infinity) {
+    const rest = targets.filter((t) => t.beat >= fromBeat && t.beat < toBeat);
     return rest.length ? rest.filter((t) => t.beat === rest[0].beat) : [];
   }
 
   // La prima nota dell'esercizio (o del punto da cui si riparte) avvia la prova se non ce n'è una in corso (mai partita, fermata o finita).
-  function startsOn(session, targets, midi, fromBeat = 0) {
-    return (!session || session.finished) && firstGroup(targets, fromBeat).some((t) => t.midis.includes(midi));
+  function startsOn(session, targets, midi, fromBeat = 0, toBeat = Infinity) {
+    return (!session || session.finished) && firstGroup(targets, fromBeat, toBeat).some((t) => t.midis.includes(midi));
   }
 
   // Battito di inizio della battuta n (da 1); bars = battito di inizio di ciascuna. Fuori misura o non numerico: la prima/l'ultima.
@@ -372,6 +384,47 @@
     if (!bars.length) return 0;
     const i = Number.isFinite(n) ? Math.min(bars.length, Math.max(1, Math.floor(n))) : 1;
     return bars[i - 1];
+  }
+
+  // Fine (in battiti, esclusiva) di un intervallo che finisce con la battuta n (da 1): l'inizio della battuta dopo, o la fine del brano se n è l'ultima o fuori misura.
+  function endBeatOfBar(bars, totalBeats, n) {
+    if (!bars.length) return totalBeats;
+    const i = Number.isFinite(n) ? Math.max(1, Math.floor(n)) : bars.length;
+    return i >= bars.length ? totalBeats : bars[i];
+  }
+
+  // Intervallo di battute scelto dall'utente: interi tra 1 e nBars con from <= to (un trascinamento all'indietro si inverte); la fine mancante o non numerica = l'ultima battuta, l'inizio non numerico = la prima.
+  function normalizeRange(from, to, nBars) {
+    const n = Math.max(1, Math.floor(nBars) || 1), clamp = (v) => Math.min(n, Math.max(1, Math.floor(v)));
+    const a = Number.isFinite(from) ? clamp(from) : 1, b = Number.isFinite(to) ? clamp(to) : n;
+    return { from: Math.min(a, b), to: Math.max(a, b) };
+  }
+
+  // Giri di un intervallo a tempo. p = { firstMs (istante del primo click della conta), beatMs, countBeats (conta iniziale), gapBeats (respiro tra i giri, 0 = nessuno), fromBeat, toBeat }.
+  // Sull'asse dei battiti dal primo click: il giro 0 parte (goK) dopo countBeats battiti; ogni giro dura L = toBeat - fromBeat battiti e il successivo parte L + gapBeats battiti dopo. Il respiro è una mini-conta di gapBeats click, l'ultimo prima del «Via!».
+  const lapGoK = (n, p) => p.countBeats + n * (p.toBeat - p.fromBeat + p.gapBeats);
+  // Tempi del giro n (da 0): goMs = «Via!» (la prima nota è attesa lì), startMs = istante del battito 0 (come nelle sessioni), endMs = fine dell'intervallo (lì comincia il respiro del giro dopo), cueFirstMs/cueBeats = conta o respiro che lo precede.
+  function lapTiming(n, p) {
+    const goMs = p.firstMs + lapGoK(n, p) * p.beatMs, L = p.toBeat - p.fromBeat, cueBeats = n === 0 ? p.countBeats : p.gapBeats;
+    return { goMs, startMs: goMs - p.fromBeat * p.beatMs, endMs: goMs + L * p.beatMs, cueFirstMs: goMs - cueBeats * p.beatMs, cueBeats };
+  }
+  // Il giro in corso all'istante now: fino alla fine dell'intervallo n è il giro n, poi (respiro compreso) il giro n + 1; prima della conta, il giro 0.
+  function lapAt(now, p) {
+    const L = p.toBeat - p.fromBeat, k = (now - p.firstMs) / p.beatMs;
+    return Math.max(0, Math.floor((k - p.countBeats - L) / (L + p.gapBeats)) + 1);
+  }
+  // I segnali sonori del giro n: [{ k (battiti dal primo click), kind: 'cue' | 'via' | 'click', freq, dur (cue e via, come countInCue), accent (click: primo battito della battuta) }].
+  function lapClicks(n, p, beatsPerBar) {
+    const out = [], goK = lapGoK(n, p), cue = n === 0 ? p.countBeats : p.gapBeats;
+    for (let k = goK - cue; k < goK; k++) out.push({ kind: 'cue', k, ...countInCue(k - (goK - cue), cue) });
+    if (cue > 0) out.push({ kind: 'via', k: goK, ...countInCue(cue, cue) });
+    for (let j = 0; j < Math.ceil(p.toBeat - p.fromBeat); j++) out.push({ kind: 'click', k: goK + j, accent: beatInBar(p.fromBeat + j, beatsPerBar) === 0 });
+    return out;
+  }
+  // Riepilogo dei punteggi (percentuali) dei giri fatti: quanti, migliore, ultimo e media arrotondata; null se non ce n'è.
+  function loopSummary(percents) {
+    if (!percents.length) return { laps: 0, best: null, last: null, mean: null };
+    return { laps: percents.length, best: Math.max(...percents), last: percents[percents.length - 1], mean: Math.round(percents.reduce((a, b) => a + b, 0) / percents.length) };
   }
 
   // Numero da mostrare nella conta iniziale: countBeats, ..., 1 (un click per battito dal primo, a firstMs); 0 = via, la nota va suonata ora.
@@ -817,6 +870,11 @@
     if (KEYBOARD_SIZES.includes(o.keys)) out.keys = o.keys;
     if (typeof o.topic === 'string' && o.topic && o.topic.length <= 40) out.topic = o.topic;
     if (o.tab === 'pratica' || o.tab === 'teoria') out.tab = o.tab;
+    // intervallo di battute (da 1), «Ripeti» con il suo respiro in battiti e la modalità informazioni; la fine prima dell'inizio si scarta
+    if (isInt(o.fromBar, 1, 999)) out.fromBar = o.fromBar;
+    if (isInt(o.toBar, 1, 999) && !(out.fromBar !== undefined && o.toBar < out.fromBar)) out.toBar = o.toBar;
+    if (isInt(o.loopGap, 0, 4)) out.loopGap = o.loopGap;
+    ['loop', 'info'].forEach((k) => { if (typeof o[k] === 'boolean') out[k] = o[k]; });
     if (o.open && typeof o.open === 'object' && !Array.isArray(o.open)) {
       out.open = {};
       Object.keys(o.open).forEach((k) => { if (typeof o.open[k] === 'boolean') out.open[k] = o.open[k]; });
@@ -824,7 +882,7 @@
     return out;
   }
 
-  const api = { DURATIONS, SCORE_CATEGORIES, groupByCategory, noteName, noteNameIt, parseToken, parseExercise, targetsOf, buildTargets, targetsFromSteps, CHORD_TYPES, chordSymbol, chordMidis, chordInfo, labelOf, focusOf, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, DELETED_MAX, RUN_MAX, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, dayKey, seriesFor, chartFloor, streak, weekStart, weekGoal, startsOn, firstGroup, beatOfBar, countdownAt, countInCue, barAt, beatAt, beatInBar, playheadAt, bridgeAnchors, KEYBOARD_SIZES, keyboardLayout, keyPosition, RESTART_WINDOW_MS, restartKeys, restartAvailable, RestartGesture, outOfRange, keyGuide, sanitizeSettings };
+  const api = { DURATIONS, SCORE_CATEGORIES, groupByCategory, noteName, noteNameIt, parseToken, parseExercise, targetsOf, buildTargets, targetsFromSteps, CHORD_TYPES, chordSymbol, chordMidis, chordInfo, labelOf, focusOf, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, DELETED_MAX, RUN_MAX, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, dayKey, seriesFor, chartFloor, streak, weekStart, weekGoal, startsOn, firstGroup, beatOfBar, endBeatOfBar, normalizeRange, lapTiming, lapAt, lapClicks, loopSummary, countdownAt, countInCue, barAt, beatAt, beatInBar, playheadAt, bridgeAnchors, KEYBOARD_SIZES, keyboardLayout, keyPosition, RESTART_WINDOW_MS, restartKeys, restartAvailable, RestartGesture, outOfRange, keyGuide, sanitizeSettings };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Trainer = api;
 })(typeof window !== 'undefined' ? window : globalThis);

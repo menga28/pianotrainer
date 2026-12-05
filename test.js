@@ -1427,4 +1427,240 @@ const at = (i) => 10000 + targets[i].beat * 1000;
   }
 }
 
+// --- loop su un intervallo di battute: fine intervallo (toBeat, esclusivo), giri, riavvio
+{
+  const bars = [0, 2, 4, 6], total = 8; // le battute di SRC; targets a 0 1 1.5 | 2 2.5 3 3.5 | 4 5 | 6 6.5 7
+  // intervallo: normalizzato in interi tra 1 e il numero di battute, con da <= a (un trascinamento all'indietro si inverte); «a» mancante = fino in fondo
+  assert.deepStrictEqual(T.normalizeRange(2, 3, 4), { from: 2, to: 3 });
+  assert.deepStrictEqual(T.normalizeRange(3, 2, 4), { from: 2, to: 3 }, 'trascinamento all\'indietro');
+  assert.deepStrictEqual(T.normalizeRange(0, 99, 4), { from: 1, to: 4 }, 'fuori misura');
+  assert.deepStrictEqual(T.normalizeRange(2.7, 3.2, 4), { from: 2, to: 3 }, 'decimali per difetto');
+  assert.deepStrictEqual(T.normalizeRange(NaN, NaN, 4), { from: 1, to: 4 }, 'campi vuoti: tutto');
+  assert.deepStrictEqual(T.normalizeRange(3, undefined, 4), { from: 3, to: 4 }, 'senza fine: fino in fondo');
+  assert.deepStrictEqual(T.normalizeRange(2, 2, 4), { from: 2, to: 2 }, 'una sola battuta');
+  assert.deepStrictEqual(T.normalizeRange(2, 3, 0), { from: 1, to: 1 }, 'nessuna battuta');
+  // fine dell'intervallo in battiti: l'inizio della battuta dopo l'ultima scelta, o la fine del brano
+  assert.strictEqual(T.endBeatOfBar(bars, total, 1), bars[1]);
+  assert.strictEqual(T.endBeatOfBar(bars, total, 3), bars[3]);
+  assert.strictEqual(T.endBeatOfBar(bars, total, 4), total, 'ultima battuta = fine del brano');
+  assert.strictEqual(T.endBeatOfBar(bars, total, 99), total);
+  assert.strictEqual(T.endBeatOfBar(bars, total, NaN), total);
+  assert.strictEqual(T.endBeatOfBar([], total, 1), total);
+
+  const from = T.beatOfBar(bars, 2), to = T.endBeatOfBar(bars, total, 3); // battute 2-3: battiti 2 .. 6
+  const inRange = (t) => t.beat >= from && t.beat < to;
+  const idxIn = targets.map((t, i) => (inRange(t) ? i : -1)).filter((i) => i >= 0);
+  assert.deepStrictEqual(idxIn.map((i) => targets[i].beat), [2, 2.5, 3, 3.5, 4, 5]);
+  const lastIn = idxIn[idxIn.length - 1];
+
+  // aspetta: le note oltre la fine non sono pending (non si chiedono e non contano), come quelle prima dell'inizio
+  {
+    const w = new T.WaitSession(targets, { fromBeat: from, toBeat: to });
+    assert.deepStrictEqual(w.results.map((r) => r.status), targets.map((t) => (inRange(t) ? 'pending' : 'skipped')));
+    assert.strictEqual(w.toBeat, to);
+    assert.strictEqual(w.index, idxIn[0]);
+    idxIn.slice(0, -1).forEach((i) => { assert.strictEqual(w.press(targets[i].midi).type, 'ok'); assert.strictEqual(w.finished, false); });
+    assert.strictEqual(w.press(targets[lastIn].midi).type, 'ok');
+    assert.ok(w.finished, 'finito all\'ultima nota dell\'intervallo, senza chiedere quelle dopo');
+    assert.strictEqual(w.press(targets[lastIn + 1].midi).type, 'extra', 'la nota oltre la fine non è attesa');
+    const s = T.summary(w);
+    assert.deepStrictEqual([s.total, s.ok, s.skipped, s.pending], [idxIn.length, idxIn.length, targets.length - idxIn.length, 0]);
+    assert.deepStrictEqual(T.grade(s, 'wait'), { percent: 100, stars: 3 });
+    // senza toBeat nulla cambia (tutto il resto del brano si chiede)
+    assert.strictEqual(new T.WaitSession(targets, { fromBeat: from }).results.filter((r) => r.status === 'pending').length, targets.filter((t) => t.beat >= from).length);
+    // la guida sulla tastiera non propone note oltre la fine
+    const w2 = new T.WaitSession(targets, { fromBeat: from, toBeat: to });
+    idxIn.slice(0, -1).forEach((i) => w2.press(targets[i].midi));
+    assert.deepStrictEqual(T.keyGuide(w2.targets, w2.results, null, 0), { now: [targets[lastIn].midi], next: [] });
+  }
+
+  // a tempo: la nota oltre la fine non diventa mai «mancata» e l'intervallo finisce con la sua ultima nota
+  {
+    const ts = new T.TimedSession(targets, { bpm: 60, startMs: 10000, tolMs: 100, fromBeat: from, toBeat: to });
+    assert.strictEqual(ts.goMs, 10000 + from * 1000);
+    assert.strictEqual(ts.tick(10000 + 60000), true, 'molto dopo: le note dell\'intervallo non suonate sono mancate');
+    assert.deepStrictEqual(ts.results.map((r) => r.status), targets.map((t) => (inRange(t) ? 'missed' : 'skipped')));
+    assert.ok(ts.finished);
+    const t2 = new T.TimedSession(targets, { bpm: 60, startMs: 10000, tolMs: 100, fromBeat: from, toBeat: to });
+    idxIn.forEach((i) => assert.strictEqual(t2.press(targets[i].midi, t2.timeOf(i) + 20).type, 'ok'));
+    assert.ok(t2.finished, 'finita con l\'ultima nota dell\'intervallo');
+    t2.tick(t2.timeOf(lastIn) + 5000);
+    assert.strictEqual(t2.results.filter((r) => r.status === 'missed').length, 0, 'nessuna nota oltre la fine «mancata»');
+    const s = T.summary(t2);
+    assert.deepStrictEqual([s.total, s.ok, s.missed], [idxIn.length, idxIn.length, 0]);
+    assert.deepStrictEqual(T.grade(s, 'timed'), { percent: 100, stars: 3 });
+  }
+
+  // l'ultima nota dell'intervallo scade a metà della sua durata, non a metà strada dalla nota che c'è dopo l'intervallo
+  {
+    const tg = T.buildTargets(T.parseExercise('c4/q d4/q | e4/q r/h | g4/q a4/q')); // e4 al battito 2, poi una pausa di 2 battiti, g4 al battito 5
+    const e = tg.findIndex((t) => t.beat === 2);
+    assert.ok(tg[e + 1].beat - tg[e].beat > tg[e].beats);
+    const cut = new T.TimedSession(tg, { bpm: 60, startMs: 0, tolMs: 100, toBeat: 3 }), whole = new T.TimedSession(tg, { bpm: 60, startMs: 0, tolMs: 100 });
+    assert.strictEqual(cut._expireMs(e), Math.max(100, 0.5 * tg[e].beats * 1000));
+    assert.strictEqual(whole._expireMs(e), Math.max(100, 0.5 * (tg[e + 1].beat - tg[e].beat) * 1000), 'senza toBeat come prima');
+    cut.tick(cut.timeOf(e) + cut._expireMs(e) + 1);
+    assert.strictEqual(cut.results[e].status, 'missed');
+    assert.strictEqual(cut.results[e + 1].status, 'skipped');
+  }
+
+  // fine del giro: expireAll segna mancate le note ancora in attesa (e chiude le tenute) senza toccare le altre
+  {
+    const ts = new T.TimedSession(targets, { bpm: 60, startMs: 0, tolMs: 100, fromBeat: from, toBeat: to });
+    ts.press(targets[idxIn[0]].midi, ts.timeOf(idxIn[0]));
+    assert.strictEqual(ts.expireAll(), true);
+    assert.deepStrictEqual(ts.results.map((r) => r.status), targets.map((t, i) => (!inRange(t) ? 'skipped' : i === idxIn[0] ? 'ok' : 'missed')));
+    assert.ok(ts.finished);
+    assert.strictEqual(ts.expireAll(), false, 'già chiuso: nessun cambiamento');
+  }
+
+  // tenuta dell'ultima nota: l'ultimo bersaglio dell'intervallo è una minima, il giro non finisce finché non è tenuta
+  {
+    const hold = T.buildTargets(T.parseExercise('c4/q d4/q | e4/h | f4/h g4/h')); // c 0, d 1, e 2 (2 battiti), f 4, g 6
+    const mk = () => new T.TimedSession(hold, { bpm: 60, startMs: 0, tolMs: 100, fromBeat: 0, toBeat: 4 });
+    const ts = mk();
+    assert.deepStrictEqual(ts.results.map((r) => r.status), ['pending', 'pending', 'pending', 'skipped', 'skipped']);
+    ts.press(hold[0].midi, 0); ts.press(hold[1].midi, 1000); ts.press(hold[2].midi, 2000);
+    assert.strictEqual(ts.finished, false, 'la minima va ancora tenuta');
+    assert.strictEqual(ts.release(hold[2].midi, 2200).type, 'short', 'lasciata presto: rilasciata troppo presto');
+    assert.ok(ts.finished);
+    const ts2 = mk();
+    ts2.press(hold[0].midi, 0); ts2.press(hold[1].midi, 1000); ts2.press(hold[2].midi, 2000);
+    ts2.tick(2000 + T.HOLD_FRACTION * 2000 + 1);
+    assert.ok(ts2.finished);
+    assert.strictEqual(ts2.results[2].status, 'ok');
+    // se il giro scade con la nota ancora tenuta, expireAll chiude anche la tenuta (non resta in sospeso)
+    const ts3 = mk();
+    ts3.press(hold[0].midi, 0); ts3.press(hold[1].midi, 1000); ts3.press(hold[2].midi, 2000);
+    ts3.expireAll();
+    assert.ok(ts3.finished);
+  }
+
+  // riavvio del giro: una nuova sessione sullo stesso intervallo riparte da zero (colori e punteggio azzerati)
+  {
+    const mk = () => new T.WaitSession(targets, { fromBeat: from, toBeat: to });
+    const a = mk();
+    a.press(60); // nota sbagliata nel giro
+    idxIn.forEach((i) => a.press(targets[i].midi));
+    assert.ok(a.finished && T.summary(a).wrong === 1);
+    const b = mk();
+    assert.ok(!b.finished);
+    assert.strictEqual(T.summary(b).wrong, 0);
+    assert.strictEqual(b.results.filter((r) => r.status === 'pending').length, idxIn.length);
+    assert.ok(b.results.every((r) => r.wrong.length === 0 && r.offsetMs === null));
+  }
+
+  // il gesto di ripartenza dalla pianola (primo e ultimo tasto) è indipendente dall'intervallo: i due tasti non arrivano alla sessione e una nuova sessione riparte da zero
+  {
+    const k = T.restartKeys(49), g = new T.RestartGesture(k);
+    assert.strictEqual(g.press(k.low, 0), 'first');
+    assert.strictEqual(g.press(k.high, 100), 'done');
+    assert.strictEqual(T.restartAvailable(targets, 49), true);
+    const w = new T.WaitSession(targets, { fromBeat: from, toBeat: to });
+    w.press(targets[idxIn[0]].midi);
+    const again = new T.WaitSession(targets, { fromBeat: from, toBeat: to }); // quello che fa start() dopo il gesto
+    assert.strictEqual(again.index, idxIn[0]);
+    assert.strictEqual(T.summary(again).ok, 0);
+  }
+
+  // partenza con la prima nota: quella dell'intervallo; nessuna nota nell'intervallo = non parte
+  {
+    assert.strictEqual(T.startsOn(null, targets, targets[idxIn[0]].midi, from, to), true);
+    assert.deepStrictEqual(T.firstGroup(targets, from, to).map((t) => t.beat), [2]);
+    assert.deepStrictEqual(T.firstGroup(targets, 7, 7), [], 'intervallo vuoto');
+    assert.deepStrictEqual(T.firstGroup(targets, 5.5, 6), [], 'nessuna nota tra 5,5 e 6');
+    assert.strictEqual(T.startsOn(null, targets, targets[0].midi, 5.5, 6), false);
+    assert.deepStrictEqual(T.firstGroup(targets, from).map((t) => t.beat), [2], 'senza fine come prima');
+    // a prova finita (il giro è chiuso) la prima nota riparte
+    const w = new T.WaitSession(targets, { fromBeat: from, toBeat: to });
+    idxIn.forEach((i) => w.press(targets[i].midi));
+    assert.strictEqual(T.startsOn(w, targets, targets[idxIn[0]].midi, from, to), true);
+  }
+}
+
+// --- giri a tempo: i giri si susseguono sull'orologio, con una conta all'inizio e un respiro (gapBeats, 0 = senza pausa) tra un giro e l'altro
+{
+  const p = { firstMs: 5000, beatMs: 500, countBeats: 4, gapBeats: 1, fromBeat: 2, toBeat: 6 }; // 4 battiti per giro
+  const L = p.toBeat - p.fromBeat;
+  // giro 0: la conta (4 battiti) poi «Via!» a goMs; il giro dura L battiti; il giro n+1 parte dopo L + gap battiti dal precedente
+  const t0 = T.lapTiming(0, p), t1 = T.lapTiming(1, p), t2 = T.lapTiming(2, p);
+  assert.strictEqual(t0.goMs, p.firstMs + p.countBeats * p.beatMs);
+  assert.strictEqual(t0.startMs, t0.goMs - p.fromBeat * p.beatMs, 'startMs = istante del battito 0, come nella sessione');
+  assert.strictEqual(t0.endMs, t0.goMs + L * p.beatMs);
+  assert.strictEqual(t0.cueFirstMs, p.firstMs); assert.strictEqual(t0.cueBeats, p.countBeats);
+  assert.strictEqual(t1.goMs, t0.endMs + p.gapBeats * p.beatMs);
+  assert.strictEqual(t2.goMs - t1.goMs, (L + p.gapBeats) * p.beatMs, 'passo costante tra i giri');
+  assert.strictEqual(t1.cueBeats, p.gapBeats); assert.strictEqual(t1.cueFirstMs, t0.endMs, 'il respiro comincia appena finito l\'intervallo');
+  assert.strictEqual(t1.cueFirstMs + t1.cueBeats * p.beatMs, t1.goMs);
+  // senza respiro il giro dopo parte esattamente alla fine del precedente e non c'è conta
+  const q = { ...p, gapBeats: 0 }, u0 = T.lapTiming(0, q), u1 = T.lapTiming(1, q);
+  assert.strictEqual(u1.goMs, u0.endMs); assert.strictEqual(u1.cueBeats, 0);
+  // la sessione di un giro, costruita con startMs del giro, ha goMs uguale a quello del giro
+  const targetsL = T.buildTargets(T.parseExercise('c4/q d4/q | e4/q f4/q | g4/q a4/q | b4/q c5/q'));
+  [0, 1, 5].forEach((n) => {
+    const t = T.lapTiming(n, p), ts = new T.TimedSession(targetsL, { bpm: 120, startMs: t.startMs, tolMs: 100, fromBeat: p.fromBeat, toBeat: p.toBeat });
+    assert.strictEqual(ts.goMs, t.goMs);
+    assert.strictEqual(ts.timeOf(targetsL.findIndex((x) => x.beat === p.fromBeat)), t.goMs, 'la prima nota del giro è attesa al «Via!»');
+  });
+  // quale giro è in corso: fino alla fine dell'intervallo il giro n, poi (respiro compreso) il giro n+1
+  assert.strictEqual(T.lapAt(0, p), 0, 'prima della conta: giro 0');
+  assert.strictEqual(T.lapAt(t0.goMs, p), 0);
+  assert.strictEqual(T.lapAt(t0.endMs - 1, p), 0);
+  assert.strictEqual(T.lapAt(t0.endMs, p), 1, 'allo scadere dell\'intervallo comincia il respiro del giro 1');
+  assert.strictEqual(T.lapAt(t1.goMs - 1, p), 1);
+  assert.strictEqual(T.lapAt(t1.endMs - 1, p), 1);
+  assert.strictEqual(T.lapAt(t1.endMs, p), 2);
+  assert.strictEqual(T.lapAt(t2.goMs, p), 2);
+  for (let n = 0; n < 6; n++) {
+    const t = T.lapTiming(n, p), e = T.lapTiming(n, q);
+    assert.strictEqual(T.lapAt(t.goMs + 1, p), n);
+    assert.strictEqual(T.lapAt(t.endMs - 1, p), n);
+    assert.strictEqual(T.lapAt(e.goMs + 1, q), n);
+    assert.strictEqual(T.lapAt(e.endMs - 1, q), n);
+  }
+  // click del metronomo e della conta per giro: k = battiti dal primo click, tipo e accento (primo battito della battuta)
+  const bpb = 2, c0 = T.lapClicks(0, p, bpb), c1 = T.lapClicks(1, p, bpb);
+  assert.deepStrictEqual(c0.filter((c) => c.kind === 'cue').map((c) => c.k), [0, 1, 2, 3]);
+  assert.deepStrictEqual(c0.filter((c) => c.kind === 'via').map((c) => c.k), [4], '«Via!» alla partenza');
+  const clicks0 = c0.filter((c) => c.kind === 'click');
+  assert.deepStrictEqual(clicks0.map((c) => c.k), [4, 5, 6, 7], 'un click per battito dell\'intervallo, dal «Via!»');
+  assert.deepStrictEqual(clicks0.map((c) => c.accent), [2, 3, 4, 5].map((b) => b % bpb === 0), 'accento sul primo battito della battuta');
+  assert.deepStrictEqual(c1.filter((c) => c.kind === 'cue').map((c) => c.k), [8], 'respiro di 1 battito');
+  assert.deepStrictEqual(c1.filter((c) => c.kind === 'via').map((c) => c.k), [9]);
+  assert.deepStrictEqual(c1.filter((c) => c.kind === 'click').map((c) => c.k), [9, 10, 11, 12]);
+  // ogni segnale cade sull'istante del suo battito: coerenza con lapTiming
+  assert.strictEqual(p.firstMs + c1.find((c) => c.kind === 'via').k * p.beatMs, t1.goMs);
+  assert.strictEqual(p.firstMs + c1.find((c) => c.kind === 'cue').k * p.beatMs, t1.cueFirstMs);
+  assert.deepStrictEqual(T.lapClicks(1, q, bpb).filter((c) => c.kind !== 'click'), [], 'senza respiro nessun segnale tra i giri');
+  assert.deepStrictEqual(T.lapClicks(1, q, bpb).map((c) => c.k), [8, 9, 10, 11], 'il giro 1 senza respiro inizia dove finisce il giro 0');
+  // la conta del giro 0 è quella di countInCue
+  c0.filter((c) => c.kind !== 'click').forEach((c) => assert.deepStrictEqual({ freq: c.freq, dur: c.dur }, T.countInCue(c.k, p.countBeats)));
+
+  // punteggi dei giri
+  assert.deepStrictEqual(T.loopSummary([]), { laps: 0, best: null, last: null, mean: null });
+  assert.deepStrictEqual(T.loopSummary([80]), { laps: 1, best: 80, last: 80, mean: 80 });
+  const ps = [70, 100, 85];
+  assert.deepStrictEqual(T.loopSummary(ps), { laps: 3, best: Math.max(...ps), last: 85, mean: Math.round(ps.reduce((a, b) => a + b, 0) / ps.length) });
+}
+
+// --- impostazioni dell'intervallo, di «Ripeti» e della modalità informazioni
+{
+  const ok = { fromBar: 2, toBar: 5, loop: true, loopGap: 2, info: true };
+  assert.deepStrictEqual(T.sanitizeSettings(JSON.stringify(ok)), ok, 'round-trip');
+  assert.deepStrictEqual(T.sanitizeSettings(JSON.stringify({ fromBar: 3 })), { fromBar: 3 }, 'solo l\'inizio');
+  [[1, true], [999, true], [0, false], [1000, false], [2.5, false], ['3', false], [-1, false], [null, false]].forEach(([v, keep]) => {
+    assert.strictEqual('fromBar' in T.sanitizeSettings(JSON.stringify({ fromBar: v })), keep, 'fromBar ' + v);
+    assert.strictEqual('toBar' in T.sanitizeSettings(JSON.stringify({ toBar: v })), keep, 'toBar ' + v);
+  });
+  [[0, true], [4, true], [-1, false], [5, false], [1.5, false], ['1', false]].forEach(([v, keep]) => assert.strictEqual('loopGap' in T.sanitizeSettings(JSON.stringify({ loopGap: v })), keep, 'loopGap ' + v));
+  assert.strictEqual('toBar' in T.sanitizeSettings(JSON.stringify({ fromBar: 5, toBar: 3 })), false, 'fine prima dell\'inizio: scartata');
+  assert.strictEqual(T.sanitizeSettings(JSON.stringify({ fromBar: 5, toBar: 3 })).fromBar, 5);
+  assert.strictEqual(T.sanitizeSettings(JSON.stringify({ toBar: 3 })).toBar, 3, 'senza inizio la fine si tiene');
+  ['loop', 'info'].forEach((k) => {
+    assert.strictEqual(T.sanitizeSettings(JSON.stringify({ [k]: false }))[k], false);
+    assert.strictEqual(k in T.sanitizeSettings(JSON.stringify({ [k]: 'sì' })), false);
+    assert.strictEqual(k in T.sanitizeSettings(JSON.stringify({ [k]: 1 })), false);
+  });
+}
+
 console.log('tutti i test passati');

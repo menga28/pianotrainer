@@ -76,6 +76,16 @@
   .mini input[type=number] { width: 76px; }
   .hintline { display: block; margin-top: 10px; }
   #score svg { cursor: pointer; }
+  #score { touch-action: pan-y pinch-zoom; -webkit-user-select: none; user-select: none; }
+  .mini.switch { min-height: 44px; align-items: center; gap: 10px; cursor: pointer; }
+  .mini.switch input { cursor: pointer; }
+  #gapbox[hidden] { display: none; }
+  #laps { margin-top: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; font-size: .95rem; }
+  #laps[hidden] { display: none; }
+  #laps .lapsum { font-weight: 600; margin-bottom: 6px; }
+  #laps ol { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0; padding: 0; list-style: none; }
+  #laps li { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-variant-numeric: tabular-nums; }
+  #laps li.best { border-color: var(--ink); font-weight: 600; }
   .theory { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 20px; align-items: start; }
   .topics { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 14px; }
   .topics .grp { display: flex; flex-direction: column; gap: 4px; }
@@ -276,13 +286,17 @@
     <div id="beats" hidden></div>
   </div>
   <div id="result" hidden role="status" aria-live="polite"></div>
+  <div id="laps" hidden role="status" aria-live="polite"></div>
   <div class="actions quick">
     <button id="go">Inizia</button>
     <button id="stop" class="stop" disabled>Ferma</button>
     <label class="mini">Dalla battuta <input id="from" type="number" min="1" value="1" inputmode="numeric"></label>
+    <label class="mini">Alla battuta <input id="to" type="number" min="1" value="1" inputmode="numeric"></label>
+    <label class="mini switch"><input id="loop" type="checkbox" role="switch" autocomplete="off"><span>Ripeti</span></label>
+    <label class="mini" id="gapbox" hidden>Respiro <input id="loopgap" type="number" min="0" max="4" value="1" inputmode="numeric"> battiti</label>
     <label class="mini">Conta <input id="countn" type="number" min="1" max="8" value="4" inputmode="numeric"> battiti</label>
   </div>
-  <small class="hintline">Tocca una battuta nello spartito per ripartire da lì. Tasti: R = ricomincia, Esc = ferma. Dalla pianola, anche a metà brano: primo e ultimo tasto premuti insieme = ricomincia. A tempo la conta scende 4, 3, 2, 1: al «Via!» suoni la prima nota.</small>
+  <small class="hintline">Tocca una battuta nello spartito per ripartire da lì, o trascina su più battute per sceglierne un intervallo («Ripeti» lo suona in ciclo, i giri non entrano nei record). Tasti: R = ricomincia, Esc = ferma. Dalla pianola, anche a metà brano: primo e ultimo tasto premuti insieme = ricomincia. A tempo la conta scende 4, 3, 2, 1: al «Via!» suoni la prima nota.</small>
 </section>
 
 <details class="card sec" open>
@@ -436,7 +450,9 @@ let audio = null, midiAccess = null, flash = null;
 let clickBus = null, clickOscs = [];
 let anchors = [], staveYs = [], playEl = null, beatEls = [], lastBeatKey = '';
 // Ripartenza: battuta da cui parte la prova (da 1), battito di inizio di ogni battuta e riquadri delle battute nello SVG (null se non disponibili).
-let fromBar = 1, barStarts = [0], bars = null, countShown = '';
+let fromBar = 1, toBar = 1, barStarts = [0], bars = null, countShown = '';
+// Ripeti: giri sull'intervallo fromBar..toBar (inclusa). loopRun = { lap (da 0), recorded, p (tempi, solo a tempo), a0, scheduled, bpm, tolMs } mentre la ripetizione è in corso; lapList = punteggi dei giri della ripetizione (anche dopo lo stop, finché non ne parte un'altra).
+let loopRun = null, lapList = [];
 let beamSegs = [];
 
 // ---------- Esercizio e spartito
@@ -461,7 +477,8 @@ async function loadExercise() {
     totalBeats = measures.flat().reduce((s, ev) => s + ev.beats, 0);
     barStarts = measures.map((m) => m[0].beat); bars = null;
   }
-  fromBar = 1; $('from').value = 1; $('from').max = barStarts.length;
+  fromBar = 1; toBar = barStarts.length; $('from').value = 1; $('from').max = barStarts.length; $('to').value = toBar; $('to').max = barStarts.length;
+  resetLaps();
   $('bpm').value = ex.bpm;
   buildBeats();
   renderKeyboard();
@@ -621,7 +638,7 @@ function colorOf(i) {
     if (r.status !== 'pending') return COLORS[r.status];
     if (r.wrong.length) return COLORS.wrong;
     if (running && T.focusOf(session.targets, session.results).includes(i)) return COLORS.current;
-  } else if (mode === 'wait' && running && T.firstGroup(targets, T.beatOfBar(barStarts, fromBar)).includes(targets[i])) return COLORS.current;
+  } else if (mode === 'wait' && running && T.firstGroup(targets, fromBeatNow(), toBeatNow()).includes(targets[i])) return COLORS.current;
   return COLORS.idle;
 }
 
@@ -793,7 +810,7 @@ function updateGuide(now) {
   if (running && session) {
     const timed = mode === 'timed';
     g = T.keyGuide(session.targets, session.results, timed ? T.beatAt(now, session.startMs, session.beatMs) : null, timed ? session.tolMs / session.beatMs : 0);
-  } else if (!session) { const fb = fromBeatNow(); g = T.keyGuide(targets, targets.map((t) => ({ status: t.beat < fb ? 'skipped' : 'pending' })), null, 0); }
+  } else if (!session) { const fb = fromBeatNow(), tb = toBeatNow(); g = T.keyGuide(targets, targets.map((t) => ({ status: t.beat < fb || t.beat >= tb ? 'skipped' : 'pending' })), null, 0); }
   else g = { now: [], next: [] };
   const key = g.now.join(',') + '/' + g.next.join(',');
   if (key === guideKey) return;
@@ -950,42 +967,107 @@ function setStatus(t) { $('status').textContent = t; }
 // «C3+E3+G3 e G4»: le note del gruppo da suonare ora, mano sinistra e destra insieme.
 function focusLabel(s) { return T.focusOf(s.targets, s.results).map((i) => T.labelOf(s.targets[i].midis)).join(' e '); }
 const fromBeatNow = () => T.beatOfBar(barStarts, fromBar);
-function startLabel() { return T.firstGroup(targets, fromBeatNow()).map((t) => T.labelOf(t.midis)).join(' e '); }
-function idleStatus() { return !targets.length ? 'Carico lo spartito…' : `Suona ${startLabel()} per partire${fromBar > 1 ? ' dalla battuta ' + fromBar : ''}, o premi Inizia.`; }
+const toBeatNow = () => T.endBeatOfBar(barStarts, totalBeats, toBar);
+function startLabel() { return T.firstGroup(targets, fromBeatNow(), toBeatNow()).map((t) => T.labelOf(t.midis)).join(' e '); }
+// «», «dalla battuta 3», «dalle battute 3-5» o «sulla battuta 4»: l'intervallo scelto (vuoto se è tutto il brano) e se si ripete.
+function rangeText() {
+  const all = fromBar <= 1 && toBar >= barStarts.length;
+  const r = all ? '' : fromBar === toBar ? `sulla battuta ${fromBar}` : toBar >= barStarts.length ? `dalla battuta ${fromBar}` : `dalle battute ${fromBar}-${toBar}`;
+  return r + (loopRun || $('loop').checked ? (r ? ', ' : '') + 'in ripetizione' : '');
+}
+function idleStatus() { const r = rangeText(); return !targets.length ? 'Carico lo spartito…' : `Suona ${startLabel()} per partire${r ? ' ' + r : ''}, o premi Inizia.`; }
 
-// ---------- Ripartenza da una battuta
-function drawStartMark() {
+// ---------- Ripartenza da una battuta e intervallo di battute
+// Fascia semitrasparente (ardesia, nessun colore dei tempi) sulle battute fromBar..toBar, un riquadro per riga; con «Ripeti» ha il bordo tratteggiato e un'etichetta. `drag` = intervallo provvisorio {from, to} durante il trascinamento.
+function drawStartMark(drag) {
   const svg = $('score').querySelector('svg');
   if (!svg) return;
   svg.querySelectorAll('.startmark').forEach((e) => e.remove());
-  const b = bars && bars[fromBar - 1];
-  if (!b || fromBar <= 1) return;
-  const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-  r.setAttribute('class', 'startmark'); r.setAttribute('x', b.left); r.setAttribute('y', b.top - 18);
-  r.setAttribute('width', b.right - b.left); r.setAttribute('height', b.bottom - b.top + 52); r.setAttribute('rx', 6);
-  r.setAttribute('fill', '#475569'); r.setAttribute('fill-opacity', '.13'); r.setAttribute('pointer-events', 'none');
-  svg.insertBefore(r, svg.firstChild);
+  const r = drag || { from: fromBar, to: toBar }, loopOn = $('loop').checked;
+  if (!bars || (!drag && !loopOn && r.from <= 1 && r.to >= barStarts.length)) return;
+  const groups = [];
+  for (let i = r.from - 1; i <= r.to - 1 && bars[i]; i++) {
+    const b = bars[i], g = groups[groups.length - 1];
+    if (g && b.left >= bars[i - 1].left) { g.right = b.right; g.top = Math.min(g.top, b.top); g.bottom = Math.max(g.bottom, b.bottom); }
+    else groups.push({ left: b.left, right: b.right, top: b.top, bottom: b.bottom });
+  }
+  const NS = 'http://www.w3.org/2000/svg';
+  [...groups].reverse().forEach((g, k) => {
+    const el = document.createElementNS(NS, 'rect');
+    el.setAttribute('class', 'startmark'); el.setAttribute('x', g.left); el.setAttribute('y', g.top - 18);
+    el.setAttribute('width', g.right - g.left); el.setAttribute('height', g.bottom - g.top + 52); el.setAttribute('rx', 6);
+    el.setAttribute('fill', '#475569'); el.setAttribute('fill-opacity', '.13'); el.setAttribute('pointer-events', 'none');
+    if (r.from > 1 || r.to < barStarts.length || loopOn || drag) { el.setAttribute('stroke', '#475569'); el.setAttribute('stroke-opacity', '.6'); el.setAttribute('stroke-width', '1.5'); if (loopOn) el.setAttribute('stroke-dasharray', '7 4'); }
+    svg.insertBefore(el, svg.firstChild);
+  });
+  if (loopOn && groups.length) {
+    const g = groups[0], t = document.createElementNS(NS, 'text');
+    t.setAttribute('class', 'startmark'); t.setAttribute('x', g.left + 6); t.setAttribute('y', g.top - 4); t.setAttribute('font-size', '12'); t.setAttribute('font-weight', '700');
+    t.setAttribute('fill', '#475569'); t.setAttribute('font-family', 'system-ui, sans-serif'); t.setAttribute('pointer-events', 'none');
+    t.textContent = '↻ ' + (r.from === r.to ? 'battuta ' + r.from : 'battute ' + r.from + '–' + r.to);
+    svg.appendChild(t);
+  }
 }
-function setFromBar(n) {
-  fromBar = Math.min(barStarts.length, Math.max(1, Math.floor(n) || 1));
-  $('from').value = fromBar;
+const infoOn = () => { const el = $('info'); return !!(el && el.checked); };
+function setRange(a, b) {
+  const r = T.normalizeRange(a, b, barStarts.length);
+  fromBar = r.from; toBar = r.to;
+  $('from').value = fromBar; $('to').value = toBar;
   drawStartMark();
   guideKey = ''; updateGuide(performance.now());
   if (!session) setStatus(idleStatus());
+  saveSettings();
 }
+const setFromBar = (n) => setRange(n, Math.max(toBar, Math.floor(n) || 1));
 $('from').onchange = () => setFromBar(Number($('from').value));
-$('from').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
-$('score').addEventListener('click', (e) => {
-  const svg = $('score').querySelector('svg'), ctm = svg && svg.getScreenCTM();
-  if (!bars || !ctm) return;
-  const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
-  const p = pt.matrixTransform(ctm.inverse());
-  let i = T.barAt(bars, p.x, p.y);
-  if (i < 0) i = T.barAt(bars, p.x, p.y, 30);
-  if (i < 0) return;
-  setFromBar(i + 1);
-  if (running) start();
-});
+$('to').onchange = () => setRange(fromBar, Math.max(fromBar, Number($('to').value)));
+['from', 'to', 'loopgap'].forEach((id) => $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); }));
+$('loop').onchange = () => {
+  $('gapbox').hidden = !$('loop').checked;
+  drawStartMark();
+  if (running && loopRun && !$('loop').checked) setStatus('Ripetizione: finisce alla fine di questo giro.');
+  else if (running && !loopRun && $('loop').checked) setStatus('«Ripeti» parte dalla prossima prova (premi Ricomincia).');
+  else if (!session) setStatus(idleStatus());
+};
+// Selezione sullo spartito: un tocco su una battuta = si riparte da lì fino in fondo; trascinando da una battuta a un'altra = intervallo (anche all'indietro). Se la prova è in corso riparte subito.
+//TODO: su touch il trascinamento funziona solo lungo una riga (il movimento verticale scorre la pagina, touch-action: pan-y): per un intervallo su più righe servono i campi «Dalla battuta» e «Alla battuta»; non provato su telefono vero
+(() => {
+  const box = $('score');
+  let drag = null;
+  const barOf = (e) => {
+    const svg = box.querySelector('svg'), ctm = svg && svg.getScreenCTM();
+    if (!bars || !ctm) return -1;
+    const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+    const p = pt.matrixTransform(ctm.inverse());
+    const i = T.barAt(bars, p.x, p.y);
+    return i >= 0 ? i : T.barAt(bars, p.x, p.y, 30);
+  };
+  box.addEventListener('pointerdown', (e) => {
+    if (infoOn() || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const i = barOf(e);
+    if (i < 0) return;
+    drag = { a: i, b: i, moved: false, id: e.pointerId };
+    try { box.setPointerCapture(e.pointerId); } catch (err) { console.warn('[SCORE] pointer capture non disponibile', err.message); }
+  });
+  box.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const i = barOf(e);
+    if (i < 0 || i === drag.b) return;
+    drag.b = i;
+    if (i !== drag.a) drag.moved = true;
+    drawStartMark(T.normalizeRange(drag.a + 1, drag.b + 1, barStarts.length));
+  });
+  const end = (e, cancel) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag; drag = null;
+    if (cancel) { drawStartMark(); return; }
+    if (d.moved) { const r = T.normalizeRange(d.a + 1, d.b + 1, barStarts.length); setRange(r.from, r.to); }
+    else setRange(d.a + 1, barStarts.length);
+    if (running) start();
+  };
+  box.addEventListener('pointerup', (e) => end(e, false));
+  box.addEventListener('pointercancel', (e) => end(e, true));
+})();
 
 function log(msg) {
   const box = $('log'), d = new Date(), p2 = (n) => String(n).padStart(2, '0');
@@ -1049,12 +1131,16 @@ async function start() {
   stop();
   const seq = ++startSeq;
   mode = $('mode').value;
-  const tolMs = Number($('tol').value), fromBeat = fromBeatNow();
-  if (!T.firstGroup(targets, fromBeat).length) { setStatus(`Dalla battuta ${fromBar} non ci sono note da suonare: scegli un'altra battuta.`); return; }
+  const tolMs = Number($('tol').value), fromBeat = fromBeatNow(), toBeat = toBeatNow(), loopOn = $('loop').checked;
+  if (!T.firstGroup(targets, fromBeat, toBeat).length) { setStatus(`${fromBar === toBar ? 'Nella battuta ' + fromBar : 'Dalla battuta ' + fromBar + ' alla ' + toBar} non ci sono note da suonare: scegli un'altra battuta.`); return; }
   $('chips').innerHTML = '';
+  resetLaps();
+  const loopGap = Math.min(4, Math.max(0, Math.floor(Number($('loopgap').value)) || 0));
+  loopRun = loopOn ? { lap: 0, recorded: false, p: null, a0: 0, scheduled: 0, bpm: Number($('bpm').value), tolMs, gap: loopGap } : null;
+  renderLaps();
   running = true;
   runEvents = []; runLog = []; runT0 = performance.now(); runOutLat = null; collectLog = true;
-  log(`Avvio: ${ex.name}, ${mode === 'timed' ? 'a tempo ' + Number($('bpm').value) + ' BPM, tolleranza ±' + tolMs + ' ms, calibrazione ' + Number($('calib').value) + ' ms, conta ' + $('countn').value : 'aspetta'}, dalla battuta ${fromBar}, metronomo ${$('metro').checked ? 'sì' : 'no'}, suono nel browser ${$('sound').checked ? 'sì' : 'no'}`);
+  log(`Avvio: ${ex.name}, ${mode === 'timed' ? 'a tempo ' + Number($('bpm').value) + ' BPM, tolleranza ±' + tolMs + ' ms, calibrazione ' + Number($('calib').value) + ' ms, conta ' + $('countn').value : 'aspetta'}, dalla battuta ${fromBar} alla ${toBar}${loopOn ? ', in ripetizione (respiro ' + loopGap + ' battiti)' : ''}, metronomo ${$('metro').checked ? 'sì' : 'no'}, suono nel browser ${$('sound').checked ? 'sì' : 'no'}`);
   syncButtons();
   showBeats(mode === 'timed');
   if (mode === 'timed') {
@@ -1071,8 +1157,8 @@ async function start() {
     }
   }
   if (mode === 'wait') {
-    session = new T.WaitSession(targets, { fromBeat });
-    setStatus(`Suona ${focusLabel(session)}`);
+    session = new T.WaitSession(targets, { fromBeat, toBeat });
+    setStatus(loopOn ? `Giro 1: suona ${focusLabel(session)}` : `Suona ${focusLabel(session)}`);
   } else {
     const bpm = Number($('bpm').value), beatMs = 60000 / bpm;
     const ctx = audio;
@@ -1082,7 +1168,11 @@ async function start() {
     log(`Audio: stato ${ctx.state}, latenza di uscita ${outLat.toFixed(1)} ms (outputLatency ${ctx.outputLatency}, baseLatency ${ctx.baseLatency}), ${ctx.sampleRate} Hz`);
     const p0 = performance.now(), a0 = ctx.currentTime + lead;
     clickBus = ctx.createGain(); clickBus.connect(ctx.destination); applyMetro();
-    for (let k = 0; k < countBeats + Math.ceil(totalBeats - fromBeat); k++) {
+    const firstClickMs = p0 + lead * 1000 + outLat + Number($('calib').value);
+    if (loopRun) {
+      loopRun.p = { firstMs: firstClickMs, beatMs, countBeats, gapBeats: loopGap, fromBeat, toBeat }; loopRun.a0 = a0;
+      scheduleLapClicks(0); scheduleLapClicks(1); loopRun.scheduled = 1;
+    } else for (let k = 0; k < countBeats + Math.ceil(toBeat - fromBeat); k++) {
       const when = a0 + (k * beatMs) / 1000, cue = T.countInCue(k, countBeats);
       // La conta e il «Via!» suonano anche a metronomo spento (vanno dritti a destination, non passano da clickBus): servono a chi non guarda il numero.
       if (cue) clickOscs.push(tone(cue.freq, when, cue.dur, 0.35, 'sine'));
@@ -1090,10 +1180,9 @@ async function start() {
       const accent = T.beatInBar(fromBeat + k - countBeats, ex.beatsPerBar) === 0;
       clickOscs.push(tone(accent ? 1500 : 1000, when, 0.04, 0.3, 'square', clickBus));
     }
-    const firstClickMs = p0 + lead * 1000 + outLat + Number($('calib').value);
     countIn = { firstClickMs, beatMs, countBeats };
-    session = new T.TimedSession(targets, { bpm, startMs: firstClickMs + countBeats * beatMs - fromBeat * beatMs, tolMs, fromBeat });
-    setStatus(`Conta… al «Via!» suona ${startLabel()}`);
+    session = new T.TimedSession(targets, { bpm, startMs: firstClickMs + countBeats * beatMs - fromBeat * beatMs, tolMs, fromBeat, toBeat });
+    setStatus(`${loopOn ? 'Giro 1: conta' : 'Conta'}… al «Via!» suona ${startLabel()}`);
     showCount(String(countBeats));
   }
   renderScore();
@@ -1102,12 +1191,13 @@ async function start() {
 
 function stop() {
   startSeq++; collectLog = false;
-  running = false; session = null; countIn = null;
+  running = false; session = null; countIn = null; loopRun = null;
   $('result').hidden = true;
   stopClicks();
   showBeats(false);
   showCount('');
   syncButtons();
+  renderLaps();
 }
 
 function finish() {
@@ -1130,6 +1220,78 @@ function finish() {
   renderScore(); renderChips();
 }
 
+// ---------- Ripeti: giri su un intervallo di battute
+// Ogni giro è una sessione nuova (colori e punteggio da zero). Aspetta: il giro dopo parte appena finito quello prima. A tempo: i giri seguono l'orologio (T.lapTiming): conta all'inizio, poi un respiro di `Respiro` battiti (mini-conta, 0 = nessuno) tra un giro e l'altro; i click dei giri si programmano due giri avanti.
+// Decisione: i giri di ripetizione sono allenamento, non prove intere: non entrano in record, storico, progressi né archivio delle prove; il punteggio di ogni giro si vede solo qui (lapList) e finché non riparte un'altra ripetizione.
+//TODO: i giri di ripetizione non si salvano da nessuna parte (né progressi né archivio delle prove, che sta per cambiare formato): se servono statistiche per battuta dagli allenamenti, vanno salvati a parte con l'intervallo (fromBeat/toBeat) e un marchio «loop»; cleanRunDetail oggi non conosce toBeat
+function scheduleLapClicks(n) {
+  const L = loopRun;
+  T.lapClicks(n, L.p, ex.beatsPerBar).forEach((c) => {
+    const when = L.a0 + (c.k * L.p.beatMs) / 1000;
+    const o = c.kind === 'click' ? tone(c.accent ? 1500 : 1000, when, 0.04, 0.3, 'square', clickBus) : tone(c.freq, when, c.dur, 0.35, 'sine');
+    clickOscs.push(o);
+    o.onended = () => { const i = clickOscs.indexOf(o); if (i >= 0) clickOscs.splice(i, 1); };
+  });
+}
+function resetLaps() { lapList = []; renderLaps(); }
+function renderLaps() {
+  const box = $('laps');
+  box.hidden = !lapList.length && !loopRun;
+  if (box.hidden) { box.textContent = ''; return; }
+  const s = T.loopSummary(lapList.map((l) => l.percent)), now = loopRun ? `Giro in corso: ${loopRun.lap + 1}` : '';
+  box.innerHTML = `<div class="lapsum">${[now, s.laps ? `giri finiti: ${s.laps} · ultimo ${s.last}% · migliore ${s.best}% · media ${s.mean}%` : 'nessun giro ancora finito'].filter(Boolean).join(' · ')}</div><ol>`
+    + lapList.slice(-12).map((l) => `<li${l.percent === s.best ? ' class="best"' : ''}>Giro ${l.n}: ${l.percent}% ${'★'.repeat(l.stars)}${'☆'.repeat(3 - l.stars)}</li>`).join('') + '</ol>';
+}
+// Chiude il punteggio del giro in corso (sessione finita o scaduta).
+function recordLap() {
+  const L = loopRun, s = T.summary(session), g = T.grade(s, mode), n = L.lap + 1;
+  L.recorded = true;
+  lapList.push({ n, percent: g.percent, stars: g.stars });
+  log(`Giro ${n}: ${summaryText(s, mode)} Punteggio ${g.percent}%, ${g.stars} ${g.stars === 1 ? 'stella' : 'stelle'} (non registrato)`);
+  showResult(g, `Giro ${n} di ripetizione: non entra nei record.`);
+  renderLaps(); renderChips();
+}
+// La sessione del giro è finita (tutte le note decise): la registra; in «Aspetta» parte subito il giro dopo, a tempo si aspetta la fine dell'intervallo (loopStep).
+function lapDone() {
+  if (!loopRun.recorded) recordLap();
+  if (mode === 'wait') {
+    if (!$('loop').checked) { endLoop(); return; }
+    loopRun.lap++; loopRun.recorded = false;
+    session = new T.WaitSession(targets, { fromBeat: fromBeatNow(), toBeat: toBeatNow() });
+    setStatus(`Giro ${loopRun.lap + 1}: suona ${focusLabel(session)}`);
+    renderLaps();
+  }
+  renderScore();
+}
+// A tempo, a ogni fotogramma: se è cominciato un altro giro chiude quello di prima e ne apre uno nuovo. Ritorna true se qualcosa è cambiato, 'end' se la ripetizione è finita.
+function loopStep(now) {
+  if (mode !== 'timed') return false;
+  const L = loopRun, n = T.lapAt(now, L.p);
+  if (n > L.lap) {
+    session.expireAll();
+    if (!L.recorded) recordLap();
+    if (!$('loop').checked) { endLoop(); return 'end'; }
+    const t = T.lapTiming(n, L.p);
+    L.lap = n; L.recorded = false;
+    session = new T.TimedSession(targets, { bpm: L.bpm, startMs: t.startMs, tolMs: L.tolMs, fromBeat: L.p.fromBeat, toBeat: L.p.toBeat });
+    countIn = L.p.gapBeats > 0 ? { firstClickMs: t.cueFirstMs, beatMs: L.p.beatMs, countBeats: L.p.gapBeats } : null;
+    for (let k = L.scheduled + 1; k <= n + 2; k++) scheduleLapClicks(k);
+    L.scheduled = Math.max(L.scheduled, n + 2);
+    setStatus(`Giro ${n + 1}: suona ${startLabel()}`);
+    renderLaps();
+    return true;
+  }
+  if (session.finished && !L.recorded) { recordLap(); return true; }
+  return false;
+}
+function endLoop() {
+  const s = T.loopSummary(lapList.map((l) => l.percent));
+  running = false; countIn = null; collectLog = false; loopRun = null;
+  stopClicks(); showBeats(false); showCount(''); syncButtons(); renderLaps();
+  setStatus(`Ripetizione finita: ${s.laps} ${s.laps === 1 ? 'giro' : 'giri'}${s.laps ? `, migliore ${s.best}%, media ${s.mean}%` : ''}.`);
+  renderScore();
+}
+
 // Riepilogo di una prova in una riga (stato a fine prova e scheda «Ultima prova»).
 function summaryText(s, m) {
   if (m === 'wait') return `Fatto! Note sbagliate: ${s.wrong}.`;
@@ -1149,13 +1311,14 @@ function loop() {
   if (!running || !session) return;
   const now = performance.now();
   let dirty = session.tick(now);
+  if (loopRun) { const r = loopStep(now); if (r === 'end') return; dirty = dirty || r; }
   if (mode === 'timed' && countIn) {
     const n = T.countdownAt(now, countIn.firstClickMs, countIn.beatMs, countIn.countBeats);
     if (n > 0) showCount(String(n));
     else if (now < session.goMs + 700) { if (countShown !== 'Via!') setStatus(`Via! Suona ${startLabel()}`); showCount('Via!', true); }
     else { countIn = null; showCount(''); }
   }
-  if (session.finished) { finish(); return; }
+  if (!loopRun && session.finished) { finish(); return; }
   if (dirty) renderScore(); else placePlayhead(now);
   updateGuide(now);
   requestAnimationFrame(loop);
@@ -1189,7 +1352,7 @@ function noteOn(midi, t, src) {
     return;
   }
   if (rs === 'done') { log(`${src}: ${T.noteName(midi)} (${midi}) primo e ultimo tasto insieme: ricomincio${running ? ' (prova in corso interrotta, non si salva)' : ''}`); start(); return; }
-  const starter = !running && T.startsOn(session, targets, midi, fromBeatNow());
+  const starter = !running && T.startsOn(session, targets, midi, fromBeatNow(), toBeatNow());
   if (starter) { start(); log(`${src}: ${T.noteName(midi)} (${midi}) prima nota: parto (${mode}, ${targets.length} note)`); }
   if (!running || !session) {
     if (running) addEvent(t, 'on', midi, src, starter ? 'start' : 'ignored');
@@ -1206,7 +1369,7 @@ function noteOn(midi, t, src) {
   else if (mode === 'wait' && r.type === 'ok' && !session.finished) setStatus(`Bene! Ora ${focusLabel(session)}`);
   else if (mode === 'timed' && (r.type === 'early' || r.type === 'late')) setStatus(`${what}: ${r.type === 'early' ? 'presto' : 'tardi'} di ${Math.abs(Math.round(r.offsetMs))} ms${holdHint(r)}`);
   else if (mode === 'timed' && r.type === 'ok') setStatus(`${what}: a tempo${holdHint(r)}`);
-  if (session.finished) finish(); else renderScore();
+  if (session.finished) { if (loopRun) lapDone(); else finish(); } else renderScore();
 }
 
 // Nota lunga appena presa: ricorda di tenerla premuta.
@@ -1515,7 +1678,7 @@ addEventListener('online', syncProgress);
 //TODO: il record è per spartito e modalità, a qualunque BPM (il BPM è salvato ma non confrontato): una prova a 40 BPM batte un record a 120
 function recordRun(sum, g, at) {
   if (!sum.total) return '';
-  if (session.fromBeat > 0) return 'Prova parziale (non parte dalla prima battuta): non conta per i record.';
+  if (session.fromBeat > 0 || session.toBeat < totalBeats) return 'Prova parziale (non copre tutto il brano): non conta per i record.';
   const r = T.addRun(progress, { score: ex.name, mode, percent: g.percent, stars: g.stars, bpm: mode === 'timed' ? Math.round(60000 / session.beatMs) : null, at });
   progress = r.progress;
   if (r.kind === 'first') return 'Primo risultato su questo spartito!';
@@ -1812,7 +1975,10 @@ function saveSettings() {
   const open = {};
   sections().forEach((d) => { open[sectionName(d)] = d.open; });
   const data = { exercise: SPARTITI[Number($('exercise').value)].name, mode: $('mode').value, bpm: Number($('bpm').value), tol: Number($('tol').value), calib: Number($('calib').value), count: Number($('countn').value),
-    metro: $('metro').checked, sound: $('sound').checked, guide: $('guide').checked, keys: Number($('keys').value), tab, topic, open };
+    metro: $('metro').checked, sound: $('sound').checked, guide: $('guide').checked, keys: Number($('keys').value), tab, topic, open,
+    loop: $('loop').checked, loopGap: Math.floor(Number($('loopgap').value)), info: infoOn() };
+  // l'intervallo vale per lo spartito caricato: mentre ne carica un altro non si salva quello vecchio
+  if (ex && ex.name === SPARTITI[Number($('exercise').value)].name) { data.fromBar = fromBar; data.toBar = toBar; }
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) { storageProblem('Impostazioni non salvate', e); }
 }
 function restoreSettings() {
@@ -1826,7 +1992,10 @@ function restoreSettings() {
   if (c.tol !== undefined) { $('tol').value = c.tol; $('tolv').textContent = c.tol; }
   if (c.calib !== undefined) $('calib').value = c.calib;
   if (c.count !== undefined) $('countn').value = c.count;
-  ['metro', 'sound', 'guide'].forEach((k) => { if (c[k] !== undefined) $(k).checked = c[k]; });
+  ['metro', 'sound', 'guide', 'loop'].forEach((k) => { if (c[k] !== undefined) $(k).checked = c[k]; });
+  if (c.loopGap !== undefined) $('loopgap').value = c.loopGap;
+  $('gapbox').hidden = !$('loop').checked;
+  if (c.info !== undefined && $('info')) $('info').checked = c.info;
   if (c.keys) $('keys').value = String(c.keys);
   $('guidecard').hidden = !$('guide').checked;
   if (c.open) sections().forEach((d) => { const k = sectionName(d); if (k in c.open) d.open = c.open[k]; });
@@ -1841,6 +2010,7 @@ const saved = restoreSettings();
 loadLocalProgress(); updateScoreLabels(); loadRuns().then(restoreLog).then(syncProgress);
 loadExercise().then(() => {
   if (saved.bpm !== undefined) $('bpm').value = saved.bpm;
+  if (ex && saved.exercise === ex.name && (saved.fromBar !== undefined || saved.toBar !== undefined)) setRange(saved.fromBar, saved.toBar);
   showTopic(saved.topic);
   if (saved.tab) showTab(saved.tab);
 });
