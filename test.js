@@ -2139,7 +2139,7 @@ const refRootNames = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb'
   const fin = '<barline location="right"><bar-style>light-heavy</bar-style></barline>';
   assert.deepStrictEqual(xmlProblems(mk([nt(2) + nt(2) + nt(2), nt(6, 1) + nt(6, 1, true)], fin)), []);
   assert.match(xmlProblems(mk([nt(2) + nt(2) + nt(2), nt(2) + nt(2)], fin)).join(), /battuta 2.*dura 2 invece di 3 quarti/);
-  assert.match(xmlProblems(mk([nt(6) + '<backup><duration>6</duration></backup>' + nt(6, 2)], fin)).join(), /più voci/);
+  assert.deepStrictEqual(xmlProblems(mk([nt(6) + '<backup><duration>6</duration></backup>' + nt(6, 2)], fin)), [], 'due voci complete');
   assert.match(xmlProblems(mk([nt(6)])).join(), /barra finale/);
 
   const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
@@ -3046,7 +3046,10 @@ const refRootNames = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb'
   assert.match(probs(one(bar(1, attrs('<staves>3</staves>') + note(6, { staff: 1 }) + back + note(6, { staff: 2 }) + back + note(6, { staff: 3 })))), /più di due righi/);
   assert.deepStrictEqual(T.checkMusicXml(one(bar(1, attrs('<staves>2</staves>') + note(6, { staff: 1 }) + back + note(6, { staff: 2 }) + fin))).problems, [], 'due righi, una voce ciascuno');
   assert.strictEqual(T.checkMusicXml(one(bar(1, attrs('<staves>2</staves>') + note(6, { staff: 1 }) + back + note(6, { staff: 2 })))).info.staves, 2);
-  assert.match(probs(one(bar(1, attrs() + note(6, { voice: 1 }) + back + note(6, { voice: 2 })))), /rigo 1: più voci \(1, 2\)/);
+  // più voci sullo stesso rigo: vanno bene se ognuna riempie la battuta
+  assert.deepStrictEqual(T.checkMusicXml(one(bar(1, attrs() + note(6, { voice: 1 }) + back + note(2, { voice: 2, step: 'E' }) + note(4, { voice: 2, step: 'G' })))).problems, [], 'due voci complete sullo stesso rigo');
+  assert.strictEqual(T.checkMusicXml(one(bar(1, attrs() + note(6, { voice: 1 }) + back + note(2, { voice: 2 }) + note(4, { voice: 2 })))).info.notes, 3, 'le note di tutte le voci contano');
+  assert.match(probs(one(bar(1, attrs() + note(6, { voice: 1 }) + back + note(2, { voice: 2 })))), /battuta 1 \(rigo 1\): dura 1 invece di 3 quarti/, 'una voce incompleta resta un problema');
   // tempo: cambia durante il brano, non intero, non riconosciuto, mancante
   assert.match(probs(one(full(1, attrs()) + bar(2, '<attributes><time><beats>4</beats><beat-type>4</beat-type></time></attributes>' + note(8)))), /tempo in chiave cambia/);
   assert.match(probs(one(bar(1, attrs().replace('<beats>3</beats><beat-type>4', '<beats>5</beats><beat-type>8') + note(5)))), /battuta di 2\.5 quarti/);
@@ -3058,7 +3061,10 @@ const refRootNames = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb'
   // divisions può cambiare tra battute senza rendere incomplete le battute
   assert.deepStrictEqual(T.checkMusicXml(one(full(1, attrs()) + bar(2, '<attributes><divisions>4</divisions></attributes>' + note(4) + note(4) + note(4)))).problems, []);
   // elementi non supportati
-  assert.match(probs(one(bar(1, attrs() + note(0, { grace: true }) + note(6)))), /abbellimento/);
+  // le note di abbellimento (acciaccature, appoggiature) non si suonano: si ignorano, non allungano la battuta e non contano come note
+  assert.deepStrictEqual(T.checkMusicXml(one(bar(1, attrs() + note(0, { grace: true }) + note(6)))).problems, [], 'abbellimento ignorato');
+  assert.strictEqual(T.checkMusicXml(one(bar(1, attrs() + note(0, { grace: true }) + note(6)))).info.notes, 1);
+  assert.deepStrictEqual(T.checkMusicXml(one(bar(1, attrs() + note(0, { grace: true, oct: 9 }) + note(6)))).problems, [], 'anche fuori estensione: non si suona');
   assert.match(probs(one(bar(1, attrs() + note(6) + '<barline location="right"><repeat direction="backward"/></barline>'))), /ritornell/i);
   assert.match(probs(one(bar(1, attrs() + '<note><unpitched><display-step>E</display-step><display-octave>4</display-octave></unpitched><duration>6</duration></note>'))), /senza altezza/);
   assert.match(probs(one(bar(1, attrs() + note(6, { oct: 9 })))), /battuta 1: nota fuori dal pianoforte/);
@@ -3066,6 +3072,44 @@ const refRootNames = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb'
   // un accordo non allunga la battuta; l'alterazione decimale è accettata
   assert.deepStrictEqual(T.checkMusicXml(one(bar(1, attrs() + note(6) + note(6, { chord: true, step: 'E', alter: '1.0' })))).problems, []);
   assert.deepStrictEqual(T.checkMusicXml(one(bar(1, attrs().replace('<divisions>2', '<divisions>6') + note(6) + note(4) + note(4) + note(4)))).problems, [], 'terzina di crome (durate in divisioni)');
+
+  // anacrusi: padPickup riempie con pause la prima battuta incompleta (e l'ultima, se la completa), così il resto della pagina vede battute intere
+  {
+    const pickDoc = (first, last) => one(bar(0, attrs() + first) + full(1) + bar(2, last));
+    const pk = T.padPickup(pickDoc(note(2), note(2) + note(2)));
+    assert.strictEqual(pk.pickup, 1, 'la battuta iniziale dura 1 quarto');
+    assert.deepStrictEqual(T.checkMusicXml(pk.xml).problems, [], 'dopo il riempimento il file è valido');
+    assert.strictEqual(T.checkMusicXml(pk.xml).info.bars, 3);
+    assert.strictEqual(T.checkMusicXml(pk.xml).info.notes, 1 + 3 + 2, 'le note sono le stesse, solo pause in più');
+    const m = [...pk.xml.matchAll(/<measure\b[^>]*>([\s\S]*?)<\/measure>/g)];
+    assert.deepStrictEqual([...pk.xml.matchAll(/<measure\s[^>]*number="([^"]*)"/g)].map((x) => x[1]), ['1', '2', '3'], 'battute rinumerate da 1');
+    assert.ok(!/implicit/.test(pk.xml), 'niente più battuta implicita');
+    assert.match(m[0][1], /<attributes>[\s\S]*<\/attributes><note><rest\/><duration>4<\/duration>[\s\S]*?<\/note><note>[\s\S]*<duration>2<\/duration>/, 'pausa iniziale di 2 quarti (4 divisioni) prima della nota');
+    assert.match(m[2][1], /<duration>2<\/duration>[\s\S]*<\/note><note><rest\/><duration>2<\/duration>[^]*<\/note>$/, 'pausa finale di 1 quarto (2 divisioni)');
+    // la durata totale è la somma di prima e ultima battuta: se non completano una battuta il file resta com'è (e il controllo lo dice)
+    const odd = T.padPickup(pickDoc(note(2), note(2)));
+    assert.strictEqual(odd.pickup, 1);
+    assert.match(T.checkMusicXml(odd.xml).problems.join(), /battuta 3.*dura 1 invece di 3 quarti/);
+    // senza anacrusi nulla cambia: stesso testo, pickup 0
+    assert.deepStrictEqual(T.padPickup(good), { xml: good, pickup: 0 });
+    assert.deepStrictEqual(T.padPickup('non xml'), { xml: 'non xml', pickup: 0 });
+    // l'ultima battuta incompleta senza anacrusi resta un problema (non si riempie)
+    const nopick = one(full(1, attrs()) + bar(2, note(2) + note(2)));
+    assert.deepStrictEqual(T.padPickup(nopick), { xml: nopick, pickup: 0 });
+    // due righi: ogni rigo prende la sua pausa e il backup si allunga
+    const two = one(bar(0, attrs('<staves>2</staves>') + note(2, { staff: 1 }) + '<backup><duration>2</duration></backup>' + note(2, { staff: 2, oct: 3 })) + bar(1, note(6, { staff: 1 }) + back + note(6, { staff: 2, oct: 3 })) + bar(2, note(4, { staff: 1 }) + '<backup><duration>4</duration></backup>' + note(4, { staff: 2, oct: 3 })));
+    const pk2 = T.padPickup(two);
+    assert.strictEqual(pk2.pickup, 1);
+    assert.deepStrictEqual(T.checkMusicXml(pk2.xml).problems, [], 'due righi riempiti');
+    assert.strictEqual((pk2.xml.match(/<rest\/>/g) || []).length, 4, 'una pausa iniziale e una finale per rigo');
+    assert.match(pk2.xml, /<backup><duration>6<\/duration><\/backup>[\s\S]*<backup><duration>6<\/duration><\/backup>/, 'i backup della prima e dell\'ultima battuta valgono la battuta intera');
+    // note a battuta intera nella prima battuta non sono anacrusi; battuta 1 corta ma voci di lunghezza diversa: non si tocca
+    const uneven = one(bar(1, attrs('<staves>2</staves>') + note(2, { staff: 1 }) + '<backup><duration>2</duration></backup>' + note(4, { staff: 2 })) + full(2));
+    assert.strictEqual(T.padPickup(uneven).pickup, 0, 'righi di lunghezza diversa: non è un\'anacrusi, resta l\'errore');
+    // gli accordi della prima battuta non allungano e la pausa va prima del primo accordo
+    const chordPick = T.padPickup(pickDoc(note(2) + note(2, { chord: true, step: 'E' }), note(2) + note(2)));
+    assert.deepStrictEqual(T.checkMusicXml(chordPick.xml).problems, []);
+  }
 
   // DOCTYPE: quello standard di MuseScore si toglie, ogni altra dichiarazione si rifiuta
   const pub = '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">';

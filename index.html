@@ -297,6 +297,16 @@
   #chordinfo .main { font-weight: 600; }
   #chordinfo .sub { font-size: .9rem; color: var(--muted); margin-top: 2px; }
   .legend span.next { background: #dbe6ff; color: var(--cur); box-shadow: inset 0 0 0 2px var(--cur); }
+  .kbfab { position: sticky; bottom: 12px; height: 0; z-index: 15; pointer-events: none; }
+  .kbfab[hidden] { display: none; }
+  .kbfab > * { pointer-events: auto; }
+  #kbfabbtn { position: absolute; right: 8px; bottom: 0; width: 48px; height: 48px; min-height: 48px; padding: 0; display: flex; align-items: center; justify-content: center; background: var(--ink); color: #fff; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 2px 10px rgba(16,24,40,.35); }
+  #kbfabbtn[aria-expanded=true] { background: var(--cur); }
+  #kbfabbtn svg { width: 28px; height: 28px; }
+  #kbfabpanel { position: absolute; right: 8px; bottom: 58px; width: min(640px, calc(100vw - 56px)); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 24px rgba(16,24,40,.28); padding: 8px 12px 6px; }
+  #kbfabpanel[hidden] { display: none; }
+  #kbfabpanel .legend { display: flex; gap: 6px; justify-content: flex-end; }
+  #kbfabpanel .kbbox { margin-top: 6px; }
   #guidewarn { font-size: .9rem; margin-top: 6px; }
   #guidewarn:empty { display: none; }
   #kbinfo { margin: 10px 0 4px; font-size: .95rem; }
@@ -445,10 +455,10 @@
   <p id="importdlgerr" role="alert"></p>
   <p>Il file deve avere:</p>
   <ul>
-    <li><b>battute complete</b> (anche la prima: niente anacrusi);</li>
+    <li><b>battute complete</b> (se la prima è un'anacrusi, la completo io con delle pause);</li>
     <li><b>un solo tempo</b> in chiave, con un numero intero di quarti per battuta (4/4, 3/4, 6/8...);</li>
-    <li><b>un solo strumento</b> con uno o due righi e <b>una sola voce</b> per rigo;</li>
-    <li>niente ritornelli, note di abbellimento o percussioni.</li>
+    <li><b>un solo strumento</b> con uno o due righi (più voci sullo stesso rigo vanno bene);</li>
+    <li>niente ritornelli né percussioni; le note di abbellimento si ignorano.</li>
   </ul>
   <p>Se qualcosa non va, vedrai l'elenco dei motivi e non verrà salvato niente. Se va bene, scegli nome e BPM di partenza: lo spartito entra nella categoria «Miei».</p>
   <div class="actions"><button type="button" id="importdlgcancel" class="stop">Annulla</button></div>
@@ -569,6 +579,15 @@
 <summary><h2>Spartito</h2><span class="scoretitle" id="scoretitle"></span><div class="legend notes"><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--ok)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>a tempo</span><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--early)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>presto</span><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--late)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>tardi</span><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--bad)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>sbagliata / mancata</span></div><label class="switch infotoggle"><input id="info" type="checkbox" role="switch" autocomplete="off"><span>Più informazioni</span></label></summary>
   <small id="infohint" hidden>Modalità informazioni: tocca una nota, un accordo, una battuta, la chiave, l'armatura, il tempo o una dinamica per saperne di più (non cambia la prova). Per scegliere le battute da cui partire spegni «Più informazioni».</small>
   <div id="score"></div>
+  <div class="kbfab" id="kbfab">
+    <div id="kbfabpanel" role="region" aria-label="Tasti da premere" hidden>
+      <div class="legend"><span style="background:var(--cur)">ora</span><span class="next">dopo</span></div>
+      <div id="guidepop" class="kbbox"></div>
+    </div>
+    <button type="button" id="kbfabbtn" aria-expanded="false" aria-controls="kbfabpanel" aria-label="Mostra i tasti da premere" title="Mostra i tasti da premere">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M8.7 5v14M15.3 5v14"/><path d="M6.4 5v8M11.1 5v8M12.9 5v8M17.6 5v8" stroke-width="2.6"/></svg>
+    </button>
+  </div>
   <section id="infopanel" class="infopanel" role="region" aria-labelledby="infotitle" aria-live="polite" tabindex="-1" hidden>
     <div class="infohead"><h3 id="infotitle"></h3><button type="button" id="infoclose" class="stop" aria-label="Chiudi il dettaglio">Chiudi</button></div>
     <dl id="inforows" class="inforows"></dl>
@@ -743,11 +762,11 @@
 <summary><h2>Importare uno spartito</h2></summary>
 <p>Il quadratino <b>+</b> accanto a «Guida» (si può usare da qualunque scheda) apre una finestra che spiega che file serve: <b>trascina</b> il file sulla finestra oppure <b>clicca</b> l'area tratteggiata per sceglierlo dal computer. Serve un file <b>MusicXML</b> (<code>.musicxml</code> o <code>.xml</code>; anche <code>.mxl</code>, il formato compresso di MuseScore, se il browser lo permette). In MuseScore: File &gt; Esporta &gt; MusicXML.</p>
 <ol>
-  <li>Trascina o scegli il file (uno alla volta). La pagina lo controlla come i brani già presenti: <b>battute complete</b> (anche la prima: l'anacrusi non c'è), <b>un solo tempo</b> in chiave con un numero intero di quarti per battuta (4/4, 3/4, 6/8...), <b>un solo strumento</b> con uno o due righi e <b>una sola voce</b> per rigo. Se qualcosa non va, vedi l'elenco dei motivi e non viene salvato niente.</li>
+  <li>Trascina o scegli il file (uno alla volta). La pagina lo controlla come i brani già presenti: <b>battute complete</b>, <b>un solo tempo</b> in chiave con un numero intero di quarti per battuta (4/4, 3/4, 6/8...), <b>un solo strumento</b> con uno o due righi (più voci sullo stesso rigo vanno bene). Se la prima battuta è un'<b>anacrusi</b> (incompleta) la completo io con delle pause all'inizio, e se l'ultima battuta ne completa la prima, con delle pause in fondo: lo vedi nel riepilogo. Le note di abbellimento (acciaccature, appoggiature) vengono ignorate: non vanno suonate. Se qualcosa non va, vedi l'elenco dei motivi e non viene salvato niente.</li>
   <li>Se il file va bene compare un riepilogo (battute, tempo, righi, note da suonare): scegli il <b>nome</b> (deve essere diverso da quello di ogni altro spartito, anche degli interni) e i <b>BPM</b> di partenza (proposto dal file, se lo indica), poi «Salva».</li>
   <li>Lo spartito compare nel menu «Spartito» di <b>Pratica</b>, nella categoria <b>Miei</b>, e si suona come gli altri (aspetta, a tempo, ripeti, statistiche).</li>
 </ol>
-<p>Non sono supportati: più strumenti, più voci sullo stesso rigo, più di due righi, cambi di tempo, ritornelli, note di abbellimento, percussioni. Per eliminarlo scegli lo spartito e premi «Elimina» (poi «Sì, elimina»): i tuoi progressi e le tue prove di quello spartito restano salvati. L'import funziona solo con il server di Pianotrainer (<code>python3 server.py</code>, o Docker): con <code>python3 -m http.server</code> il <b>+</b> è disattivato. Il file viene salvato nel database del server e, se la cartella è scrivibile, anche in <code>spartiti/miei/</code>.</p>
+<p>Non sono supportati: più strumenti, più di due righi, cambi di tempo, ritornelli (scrivi il brano per esteso), percussioni. Per eliminarlo scegli lo spartito e premi «Elimina» (poi «Sì, elimina»): i tuoi progressi e le tue prove di quello spartito restano salvati. L'import funziona solo con il server di Pianotrainer (<code>python3 server.py</code>, o Docker): con <code>python3 -m http.server</code> il <b>+</b> è disattivato. Il file viene salvato nel database del server e, se la cartella è scrivibile, anche in <code>spartiti/miei/</code>.</p>
 </details>
 
 <details class="card sec">
@@ -1040,13 +1059,15 @@ async function loadExercise() {
 }
 
 // ---------- Spartito da file MusicXML (OSMD)
-//TODO: i passi si leggono dal cursore di OSMD (cursor.Iterator, NotesUnderCursor); una nota legata a due note (catena di legature) e più voci sullo stesso rigo non sono provate; vedi anche targetsFromSteps in trainer.js
+//TODO: i passi si leggono dal cursore di OSMD (cursor.Iterator, NotesUnderCursor); una nota legata a due note (catena di legature) non è provata (più voci sullo stesso rigo sì, con un file di prova: due voci, pausa in una voce, abbellimento ignorato); vedi anche targetsFromSteps in trainer.js
 function stepsFromOsmd(osmd) {
   const cur = osmd.cursor, steps = [], info = [];
   cur.show(); cur.reset();
   const it = cur.Iterator;
   while (!it.EndReached) {
-    const ns = cur.NotesUnderCursor(), gs = cur.GNotesUnderCursor();
+    // Gli abbellimenti (IsGraceNote) stanno nello stesso passo della nota principale ma non si suonano: fuori da note e disegni (gli indici restano allineati).
+    const all = cur.NotesUnderCursor(), allG = cur.GNotesUnderCursor(), keep = all.map((n, k) => k).filter((k) => !all[k].IsGraceNote);
+    const ns = keep.map((k) => all[k]), gs = keep.map((k) => allG[k]);
     steps.push({ time: it.CurrentSourceTimestamp.RealValue, notes: ns.map((n) => ({
       halfTone: n.halfTone, length: n.Length.RealValue, rest: n.isRest(),
       staff: n.ParentStaffEntry.ParentStaff.idInMusicSheet + 1, tiedFrom: !!(n.NoteTie && n.NoteTie.StartNote !== n),
@@ -1302,6 +1323,7 @@ function renderKeyboard() {
   buildKeyboard($('keyboard'), n, true, 60);
   if (tab === 'teoria') renderTheoryStaff(n);
   if ($('guide').checked) buildKeyboard($('guidekb'), n, false, targets.length ? targets[0].midi : 60);
+  if ($('guide').checked && !$('kbfabpanel').hidden) buildKeyboard($('guidepop'), n, false, targets.length ? targets[0].midi : 60);
   $('guiden').textContent = n;
 
   const first = targets.length ? targets[0].midi : 60, p = targets.length ? T.keyPosition(first, n) : null, out = T.outOfRange(targets.flatMap((t) => t.midis), n);
@@ -1383,13 +1405,26 @@ function updateGuide(now) {
   const key = g.now.join(',') + '/' + g.next.join(',');
   if (key === guideKey) return;
   guideKey = key;
-  const box = $('guidekb');
-  box.querySelectorAll('.g-now, .g-next').forEach((e) => e.classList.remove('g-now', 'g-next'));
-  const mark = (ms, cls) => ms.map((m) => box.querySelector(`[data-midi="${m}"]`)).filter(Boolean).map((el) => { el.classList.add(cls); return el; });
-  const nextEls = mark(g.next, 'g-next'), nowEls = mark(g.now, 'g-now');
-  const t = nowEls[0] || nextEls[0];
-  if (t) revealIn(box, t);
+  [$('guidekb'), $('guidepop')].forEach((box) => {
+    if (!box.firstChild) return;
+    box.querySelectorAll('.g-now, .g-next').forEach((e) => e.classList.remove('g-now', 'g-next'));
+    const mark = (ms, cls) => ms.map((m) => box.querySelector(`[data-midi="${m}"]`)).filter(Boolean).map((el) => { el.classList.add(cls); return el; });
+    const nextEls = mark(g.next, 'g-next'), nowEls = mark(g.now, 'g-now');
+    const t = nowEls[0] || nextEls[0];
+    if (t) revealIn(box, t);
+  });
 }
+
+// Pulsante tastiera in basso a destra dello spartito: apre una copia della guida sui tasti, così non serve scorrere fino alla scheda «Tasti da premere».
+function setKbFab(open) {
+  const on = open && $('guide').checked;
+  $('kbfabpanel').hidden = !on;
+  $('kbfabbtn').setAttribute('aria-expanded', String(on));
+  $('kbfabbtn').setAttribute('aria-label', on ? 'Nascondi i tasti da premere' : 'Mostra i tasti da premere');
+  $('kbfabbtn').title = $('kbfabbtn').getAttribute('aria-label');
+  if (on) renderKeyboard();
+}
+$('kbfabbtn').onclick = () => setKbFab($('kbfabpanel').hidden);
 
 function noteLabel(svg, x, y, text, bold, size, tag) {
   const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
@@ -2576,7 +2611,7 @@ function buildExerciseMenu(selectName) {
 T.KEYBOARD_SIZES.forEach((n) => $('keys').add(new Option(n + ' tasti', n)));
 $('keys').value = '49';
 $('keys').onchange = renderKeyboard;
-$('guide').onchange = () => { $('guidecard').hidden = !$('guide').checked; renderKeyboard(); };
+$('guide').onchange = () => { $('guidecard').hidden = !$('guide').checked; $('kbfab').hidden = !$('guide').checked; if (!$('guide').checked) setKbFab(false); renderKeyboard(); };
 document.querySelectorAll('details.sec').forEach((d) => d.addEventListener('toggle', () => { if (d.open) renderKeyboard(); }));
 $('gototeoria').onclick = (e) => { e.preventDefault(); showTab('teoria'); showTopic('tastiera'); $('keyssec').open = true; };
 $('exercise').onchange = loadExercise;
@@ -3172,6 +3207,7 @@ function restoreSettings() {
   if (c.info !== undefined && $('info')) $('info').checked = c.info;
   if (c.keys) $('keys').value = String(c.keys);
   $('guidecard').hidden = !$('guide').checked;
+  $('kbfab').hidden = !$('guide').checked;
   if (c.open) sections().forEach((d) => { const k = sectionName(d); if (k in c.open) d.open = c.open[k]; });
   restoring = false;
   return c;
@@ -3486,7 +3522,8 @@ document.addEventListener('keydown', (e) => {
 // Flusso: «+» -> popup (spiegazione, trascinamento o clic = selettore) -> file -> lettura (.mxl = zip) -> controlli puri di trainer.js (checkMusicXml, stripDoctype) -> prova con OSMD fuori schermo (stesse letture di loadOsmd)
 // -> conferma con nome e BPM -> POST /api/scores (il server ricontrolla tutto). Dettaglio e limiti: docs/claude/importa-spartiti.md
 //TODO: verificato solo in Chromium headless con file MusicXML di prova e un .mxl creato con lo zip di Python (non con un file vero di MuseScore); da provare con esportazioni vere di MuseScore, Finale, Sibelius e su telefono/tablet (selettore di file)
-//TODO: l'import accetta solo ciò che stepsFromOsmd/targetsFromSteps leggono (una voce per rigo); legature a catena, terzine e travi non sono controllate a parte (il rendering è provato su file di prova: docs/claude/spartiti-osmd.md)
+//TODO: anacrusi (pause aggiunte da T.padPickup), più voci e abbellimenti ignorati provati solo in «Aspetta»: prova a tempo e «Ascolta» con questi file non provate (vedi SOSPESI.md)
+//TODO: l'import accetta solo ciò che stepsFromOsmd/targetsFromSteps leggono (più voci sullo stesso rigo vanno, provate solo con file di prova); legature a catena, terzine e travi non sono controllate a parte (il rendering è provato su file di prova: docs/claude/spartiti-osmd.md)
 const SCORES_URL = '/api/scores', IMPORT_MAX_BYTES = 2 * 1024 * 1024;
 let scoresApi = false, importSeq = 0, importDraft = null, importSaving = false, scoreAsk = false;
 const scoreNames = () => SPARTITI.map((x) => x.name);
@@ -3619,7 +3656,7 @@ async function readImportFile(file, seq) {
   if (seq !== importSeq) return null;
   const dt = T.stripDoctype(decodeXml(raw));
   if (dt.problem) throw importProblem(dt.problem);
-  const xml = dt.xml;
+  const pk = T.padPickup(dt.xml), xml = pk.xml;
   if (new Blob([xml]).size > IMPORT_MAX_BYTES) throw importProblem('Il file è troppo grande (al massimo 2 MB di MusicXML).');
   const err = new DOMParser().parseFromString(xml, 'application/xml').querySelector('parsererror');
   if (err) throw importProblem('XML non ben formato: ' + err.textContent.replace(/This page contains the following errors:|Below is a rendering of the page up to the first error\./g, '').replace(/\s+/g, ' ').trim().slice(0, 200));
@@ -3633,7 +3670,7 @@ async function readImportFile(file, seq) {
   if (osmd.measures !== check.info.bars) extra.push(`OSMD legge ${osmd.measures} battute invece di ${check.info.bars} (ritornelli o battute speciali?)`);
   if (!osmd.targets) extra.push('non ci sono note da suonare');
   if (extra.length) throw new ImportProblem(extra);
-  return { xml, filename: file.name, info: check.info, targets: osmd.targets };
+  return { xml, filename: file.name, info: check.info, targets: osmd.targets, pickup: pk.pickup };
 }
 
 async function importStart(file) {
@@ -3648,7 +3685,7 @@ async function importStart(file) {
     importDraft = d;
     const i = d.info, ul = $('importsummary');
     ul.innerHTML = '';
-    [`${i.bars} battute`, `tempo ${i.beats}/${i.beatType}`, `${i.staves} ${i.staves === 1 ? 'rigo' : 'righi'}`, `${d.targets} note da suonare`].concat(i.tempo ? [`tempo indicato nel file: ${i.tempo} BPM`] : [])
+    [`${i.bars} battute`, `tempo ${i.beats}/${i.beatType}`, `${i.staves} ${i.staves === 1 ? 'rigo' : 'righi'}`, `${d.targets} note da suonare`].concat(i.tempo ? [`tempo indicato nel file: ${i.tempo} BPM`] : [], d.pickup ? [`anacrusi di ${T.beatsText(d.pickup)}: ho aggiunto delle pause per completare la prima battuta (e l'ultima, se serve)`] : [])
       .forEach((t) => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
     $('importname').value = T.uniqueScoreName(T.suggestScoreName(i.title, file.name), scoreNames());
     $('importbpm').value = T.cleanScoreBpm(i.tempo);
@@ -3733,6 +3770,7 @@ async function deleteImported() {
   if (wasCurrent) loadExercise(); else syncOwnBox();
 }
 
+//TODO: il trascinamento è provato solo con DragEvent sintetici in Chromium headless, non trascinando un file vero da Esplora file/Finder né su Safari, Firefox o telefono (il tocco non trascina file: lì resta il clic sull'area)
 // «+» apre il popup (spiegazione + area di trascinamento); il selettore di file si apre dal clic sull'area. Il file scelto o lasciato cade in importStart.
 const IMPORT_EXT = /\.(musicxml|xml|mxl)$/i;
 function openImportDlg() {

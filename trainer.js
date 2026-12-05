@@ -832,8 +832,8 @@
     if (/<repeat\b|<ending\b/.test(partXml)) problems.push('Ritornelli e volte (ripetizioni) non sono supportati: scrivi il brano per esteso.');
     const declared = partXml.match(/<staves>\s*(\d+)\s*<\/staves>/);
     const STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
-    const voices = {}, TIME = /<time(?:\s[^>]*)?>\s*<beats>([^<]*)<\/beats>\s*<beat-type>([^<]*)<\/beat-type>/;
-    let divisions = null, time = null, usedStaff = 1, grace = false, unpitched = false;
+    const TIME = /<time(?:\s[^>]*)?>\s*<beats>([^<]*)<\/beats>\s*<beat-type>([^<]*)<\/beat-type>/;
+    let divisions = null, time = null, usedStaff = 1, unpitched = false;
     for (let i = 0; i < measures.length; i++) {
       const n = i + 1, num = ((measures[i][1] || '').match(/\bnumber="([^"]*)"/) || [])[1], body = measures[i][2];
       if (num !== String(n)) problems.push(`battuta ${n}: numero «${num === undefined ? 'mancante' : num}» invece di ${n} (le battute devono essere numerate 1, 2, 3...)`);
@@ -855,7 +855,7 @@
       const barLen = (divisions * 4 * time[0]) / time[1], sums = {};
       for (const m of body.matchAll(/<note(?:\s[^>]*)?>[\s\S]*?<\/note>/g)) {
         const t = m[0], tag = (name) => (t.match(new RegExp(`<${name}>\\s*([^<]*?)\\s*</${name}>`)) || [])[1];
-        if (/<grace\b/.test(t)) { grace = true; continue; }
+        if (/<grace\b/.test(t)) continue; // abbellimento: non si suona e non occupa tempo
         const staff = Number(tag('staff') || 1), voice = tag('voice') || '1', chord = /<chord\s*\/>/.test(t), key = `${staff}:${voice}`;
         usedStaff = Math.max(usedStaff, staff);
         if (!chord) sums[key] = (sums[key] || 0) + Number(tag('duration'));
@@ -874,22 +874,91 @@
       const keys = Object.keys(sums);
       if (!keys.length) problems.push(`battuta ${n}: vuota (nessuna nota né pausa)`);
       keys.forEach((k) => {
-        const [st, vo] = k.split(':');
-        (voices[st] = voices[st] || new Set()).add(vo);
+        const st = k.split(':')[0];
         if (Math.abs(sums[k] - barLen) > 1e-9) {
           const q = (x) => Math.round((x / divisions) * 1000) / 1000;
           problems.push(`battuta ${n} (rigo ${st}): dura ${q(sums[k])} invece di ${q(barLen)} quarti` + (i === 0 && sums[k] < barLen ? ' (l\'anacrusi non è supportata: la prima battuta deve essere completa, anche con pause)' : ''));
         }
       });
     }
-    if (grace) problems.push('Le note di abbellimento (acciaccature, appoggiature) non sono supportate.');
     if (unpitched) problems.push('Ci sono note senza altezza (percussioni): non sono supportate.');
     info.staves = Math.max(declared ? Number(declared[1]) : 1, usedStaff);
     if (info.staves > 2) problems.push(`Il file ha più di due righi (${info.staves}): ne servono uno o due.`);
-    Object.entries(voices).forEach(([st, v]) => { if (v.size > 1) problems.push(`rigo ${st}: più voci (${[...v].join(', ')}): serve una sola voce per rigo`); });
     if (!info.notes && !problems.length) problems.push('Non c\'è nessuna nota da suonare (solo pause).');
     info.finalBar = /<bar-style>\s*light-heavy\s*<\/bar-style>/.test(measures[measures.length - 1][2]);
     return done();
+  }
+
+  // Anacrusi: se la prima battuta è più corta delle altre, ogni rigo/voce riceve all'inizio una pausa che la completa; se l'ultima battuta la completa
+  // (anacrusi + ultima = una battuta, come nei brani scritti correttamente) riceve in fondo la pausa che manca. Le battute si rinumerano da 1 (MuseScore numera 0 la prima).
+  // Ritorna { xml, pickup }: pickup = quarti dell'anacrusi originale, 0 e xml identico se non c'è (o la struttura non torna: lo dirà checkMusicXml).
+  function padPickup(source) {
+    const src = String(source == null ? '' : source), none = { xml: src, pickup: 0 };
+    const xml = src.replace(/<!--[\s\S]*?-->/g, '');
+    const parts = [...xml.matchAll(/<part\s[^>]*>([\s\S]*?)<\/part>/g)];
+    if (parts.length !== 1) return none;
+    const partBase = parts[0].index + parts[0][0].indexOf('>') + 1, partBody = parts[0][1];
+    const measures = [...partBody.matchAll(/<measure(\s[^>]*)?>([\s\S]*?)<\/measure>/g)];
+    if (measures.length < 2) return none;
+    const tag = (t, name) => (t.match(new RegExp(`<${name}>\\s*([^<]*?)\\s*</${name}>`)) || [])[1];
+    const tm = measures[0][2].match(/<time(?:\s[^>]*)?>\s*<beats>\s*(\d+)\s*<\/beats>\s*<beat-type>\s*(\d+)\s*<\/beat-type>/);
+    if (!tm || !Number(tm[1]) || !Number(tm[2])) return none;
+    const divAt = (i) => { let d = null; for (let k = 0; k <= i; k++) { const m = measures[k][2].match(/<divisions>\s*([\d.]+)\s*<\/divisions>/); if (m && Number(m[1]) > 0) d = Number(m[1]); } return d; };
+    // sequenze di una battuta: ogni <backup> ne apre una nuova; start/end = dove inserire le pause, sum = durata, backups = posizione e durata dei <backup>
+    const sequences = (body) => {
+      const seqs = [], backups = [];
+      let cur = null;
+      const open = () => { cur = { start: -1, end: -1, sum: 0, staff: null, voice: null, notes: 0 }; };
+      open();
+      for (const m of body.matchAll(/<(note|backup|forward)(?:\s[^>]*)?>[\s\S]*?<\/\1>/g)) {
+        const t = m[0], kind = m[1], at = m.index, to = m.index + t.length;
+        if (kind === 'backup') {
+          if (cur.start >= 0) seqs.push(cur);
+          open();
+          const d = t.match(/<duration>\s*([\d.]+)\s*<\/duration>/);
+          backups.push({ at, to, dur: d ? Number(d[1]) : NaN });
+          continue;
+        }
+        if (cur.start < 0) cur.start = at;
+        cur.end = to;
+        if (kind === 'note') {
+          if (cur.notes === 0) { cur.staff = tag(t, 'staff') || null; cur.voice = tag(t, 'voice') || null; }
+          cur.notes++;
+          if (!/<chord\s*\/>/.test(t) && !/<grace\b/.test(t)) cur.sum += Number(tag(t, 'duration')) || 0;
+        } else cur.sum += Number(tag(t, 'duration')) || 0;
+      }
+      if (cur.start >= 0) seqs.push(cur);
+      return { seqs, backups };
+    };
+    const same = (a, b) => Math.abs(a - b) < 1e-9;
+    const first = sequences(measures[0][2]), lastIdx = measures.length - 1, last = sequences(measures[lastIdx][2]);
+    const div0 = divAt(0), barLen = div0 ? (div0 * 4 * Number(tm[1])) / Number(tm[2]) : 0;
+    if (!barLen || !first.seqs.length || first.seqs.some((q) => !q.notes) || !first.seqs.every((q) => same(q.sum, first.seqs[0].sum))) return none;
+    const head = first.seqs[0].sum;
+    if (!(head > 1e-9) || head >= barLen - 1e-9) return none;
+    const edits = [];
+    const rest = (q, dur) => `<note><rest/><duration>${dur}</duration>${q.voice ? `<voice>${q.voice}</voice>` : ''}${q.staff ? `<staff>${q.staff}</staff>` : ''}</note>`;
+    const pad = (m, seqInfo, front, back) => {
+      const base = partBase + m.index + m[0].indexOf('>') + 1;
+      seqInfo.seqs.forEach((q) => {
+        if (front > 0) edits.push({ at: base + q.start, text: rest(q, front) });
+        if (back > 0) edits.push({ at: base + q.end, text: rest(q, back) });
+      });
+      seqInfo.backups.forEach((b) => {
+        if (!Number.isFinite(b.dur)) return;
+        edits.push({ at: base + b.at, to: base + b.to, text: m[2].slice(b.at, b.to).replace(/<duration>\s*[\d.]+\s*<\/duration>/, `<duration>${b.dur + front + back}</duration>`) });
+      });
+    };
+    pad(measures[0], first, barLen - head, 0);
+    const divLast = divAt(lastIdx), lastLen = last.seqs.length && last.seqs.every((q) => q.notes) && last.seqs.every((q) => same(q.sum, last.seqs[0].sum)) && divLast ? last.seqs[0].sum : 0;
+    const lastBar = divLast ? (divLast * 4 * Number(tm[1])) / Number(tm[2]) : 0;
+    if (lastLen > 1e-9 && lastLen < lastBar - 1e-9 && same(head / div0 + lastLen / divLast, barLen / div0)) pad(measures[lastIdx], last, 0, lastBar - lastLen);
+    edits.sort((a, b) => b.at - a.at || (b.to !== undefined) - (a.to !== undefined)); // dalla fine all'inizio; a pari posizione prima la sostituzione del <backup>, poi la pausa inserita davanti
+    let out = xml;
+    edits.forEach((e) => { out = out.slice(0, e.at) + e.text + out.slice(e.to === undefined ? e.at : e.to); });
+    let n = 0;
+    out = out.replace(/<measure(\s[^>]*)?>/g, (m, attrs) => `<measure${(attrs || '').replace(/\s+implicit="[^"]*"/, '').replace(/\snumber="[^"]*"/, '') } number="${++n}">`);
+    return { xml: out, pickup: Math.round((head / div0) * 1000) / 1000 };
   }
 
   // I MusicXML di MuseScore e altri hanno un DOCTYPE standard (PUBLIC/SYSTEM, senza sottoinsieme interno): si toglie. Ogni altro DOCTYPE o ENTITY resta e dà un problema
@@ -1526,7 +1595,7 @@
     return null;
   }
 
-  const api = { DURATIONS, SCORE_CATEGORIES, groupByCategory, checkMusicXml, stripDoctype, SCORE_NAME_MAX, SCORE_BPM_MIN, SCORE_BPM_MAX, cleanScoreName, scoreNameProblem, suggestScoreName, uniqueScoreName, cleanScoreBpm, zipEntries, mxlRootPath, mxlFallback, noteName, noteNameIt, noteNameBoth, noteNameItBoth, parseToken, parseExercise, targetsOf, buildTargets, targetsFromSteps, CHORD_TYPES, INVERSIONS_IT, maxInversion, chordAnalyze, chordSymbol, chordMidis, chordInfo, labelOf, focusOf, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, DELETED_MAX, RUN_MAX, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, dayKey, seriesFor, starCounts, chartSpans, CHART_MAX_DAYS, CHART_MAX_WEEKS, chartFloor, streak, weekStart, weekGoal, startsOn, firstGroup, beatOfBar, countdownAt, countInCue, barAt, centerScrollDelta, beatAt, beatInBar, playheadAt, bridgeAnchors, KEYBOARD_SIZES, keyboardLayout, keyPosition, RESTART_WINDOW_MS, restartKeys, restartAvailable, RestartGesture, outOfRange, keyGuide, sanitizeSettings, stemOwner, beamClips, LATENCY_SETTLE_MS, LATENCY_TOL_MS, latencySettled, audibleMs, runDigest, noteStatsAcc, endBeatOfBar, normalizeRange, isFullRange, toggleRange, lapTiming, lapAt, lapClicks, loopSummary, durationName, beatsText, beatPosition, intervalInfo, scoreKeyInfo, scaleDegree, noteInfo, chordAnalysis, chordDetail, barInfo, symbolInfo, dynamicInfo, articulationInfo, dynamicAt, playbackNotes, playbackFromTargets, playbackPick, playbackSchedule, playbackAt, playingTargets, pianoSample, noteGain, NOTE_GAIN_MAX, NOTE_HOLD, NOTE_MIN_SEC, noteSeconds, anchorNote };
+  const api = { DURATIONS, SCORE_CATEGORIES, groupByCategory, checkMusicXml, padPickup, stripDoctype, SCORE_NAME_MAX, SCORE_BPM_MIN, SCORE_BPM_MAX, cleanScoreName, scoreNameProblem, suggestScoreName, uniqueScoreName, cleanScoreBpm, zipEntries, mxlRootPath, mxlFallback, noteName, noteNameIt, noteNameBoth, noteNameItBoth, parseToken, parseExercise, targetsOf, buildTargets, targetsFromSteps, CHORD_TYPES, INVERSIONS_IT, maxInversion, chordAnalyze, chordSymbol, chordMidis, chordInfo, labelOf, focusOf, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, DELETED_MAX, RUN_MAX, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, dayKey, seriesFor, starCounts, chartSpans, CHART_MAX_DAYS, CHART_MAX_WEEKS, chartFloor, streak, weekStart, weekGoal, startsOn, firstGroup, beatOfBar, countdownAt, countInCue, barAt, centerScrollDelta, beatAt, beatInBar, playheadAt, bridgeAnchors, KEYBOARD_SIZES, keyboardLayout, keyPosition, RESTART_WINDOW_MS, restartKeys, restartAvailable, RestartGesture, outOfRange, keyGuide, sanitizeSettings, stemOwner, beamClips, LATENCY_SETTLE_MS, LATENCY_TOL_MS, latencySettled, audibleMs, runDigest, noteStatsAcc, endBeatOfBar, normalizeRange, isFullRange, toggleRange, lapTiming, lapAt, lapClicks, loopSummary, durationName, beatsText, beatPosition, intervalInfo, scoreKeyInfo, scaleDegree, noteInfo, chordAnalysis, chordDetail, barInfo, symbolInfo, dynamicInfo, articulationInfo, dynamicAt, playbackNotes, playbackFromTargets, playbackPick, playbackSchedule, playbackAt, playingTargets, pianoSample, noteGain, NOTE_GAIN_MAX, NOTE_HOLD, NOTE_MIN_SEC, noteSeconds, anchorNote };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Trainer = api;
 
