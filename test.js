@@ -2913,4 +2913,14 @@ const refRootNames = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb'
   assert.deepStrictEqual(T.sanitizeSettings(JSON.stringify({ tab: 'GUIDA' })), {}, 'solo i nomi esatti delle tre schede');
 }
 
+// --- «Tutto il brano»: l'intervallo è l'intero spartito solo da battuta 1 all'ultima
+{
+  assert.strictEqual(T.isFullRange(1, 8, 8), true);
+  assert.strictEqual(T.isFullRange(2, 8, 8), false, 'parte dopo la prima');
+  assert.strictEqual(T.isFullRange(1, 7, 8), false, 'finisce prima dell\'ultima');
+  assert.strictEqual(T.isFullRange(8, 8, 8), false, 'una battuta sola');
+  assert.strictEqual(T.isFullRange(1, 1, 1), true, 'brano di una battuta');
+  assert.strictEqual(T.isFullRange(1, 99, 8), true, 'fine oltre l\'ultima: si legge come l\'ultima');
+}
+
 console.log('tutti i test passati');

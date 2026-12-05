@@ -397,6 +397,7 @@
     <button id="stop" class="stop" disabled>Ferma</button>
     <label class="mini">Dalla battuta <input id="from" type="number" min="1" value="1" inputmode="numeric"></label>
     <label class="mini">Alla battuta <input id="to" type="number" min="1" value="1" inputmode="numeric"></label>
+    <button id="rangeall" type="button" hidden title="Toglie la selezione: il brano intero, dalla prima all'ultima battuta">Tutto il brano</button>
     <label class="mini switch"><input id="loop" type="checkbox" role="switch" autocomplete="off"><span>Ripeti</span></label>
     <label class="mini" id="gapbox" hidden>Respiro <input id="loopgap" type="number" min="0" max="4" value="1" inputmode="numeric"> battiti</label>
     <label class="mini">Conta <input id="countn" type="number" min="1" max="8" value="4" inputmode="numeric"> battiti</label>
@@ -502,6 +503,7 @@
   <li>Scegli le battute con i campi «Dalla battuta» e «Alla battuta», oppure <b>trascina sullo spartito</b>: una fascia grigia mostra l'intervallo (un clic singolo imposta solo la partenza).</li>
   <li>Attiva <b>Ripeti</b>: l'intervallo gira in continuo, in «Aspetta» e a tempo.</li>
   <li><b>Respiro</b> sono i battiti di pausa tra un giro e l'altro.</li>
+  <li>Per <b>togliere la selezione</b> premi «Tutto il brano» (compare accanto ai campi solo quando c'è una selezione): torna l'intero spartito.</li>
 </ol>
 <p>A tempo ogni giro finisce al confine dell'intervallo (le note non suonate sono mancate) e riparte con i colori azzerati; l'elenco dei giri mostra il punteggio di ognuno. I giri su intervallo non si salvano e non toccano record e progressi. Intervallo e «Ripeti» si ricordano alla riapertura.</p>
 </details>
@@ -835,6 +837,7 @@ async function loadExercise() {
     barStarts = measures.map((m) => m[0].beat); bars = null;
   }
   fromBar = 1; toBar = barStarts.length; $('from').value = 1; $('from').max = barStarts.length; $('to').value = toBar; $('to').max = barStarts.length;
+  $('rangeall').hidden = true;
   resetLaps(); infoClose();
   $('bpm').value = ex.bpm;
   buildBeats();
@@ -1339,7 +1342,7 @@ const toBeatNow = () => T.endBeatOfBar(barStarts, totalBeats, toBar);
 function startLabel() { return T.firstGroup(targets, fromBeatNow(), toBeatNow()).map((t) => T.labelOf(t.midis, true)).join(' e '); }
 // «», «dalla battuta 3», «dalle battute 3-5» o «sulla battuta 4»: l'intervallo scelto (vuoto se è tutto il brano) e se si ripete.
 function rangeText() {
-  const all = fromBar <= 1 && toBar >= barStarts.length;
+  const all = T.isFullRange(fromBar, toBar, barStarts.length);
   const r = all ? '' : fromBar === toBar ? `sulla battuta ${fromBar}` : toBar >= barStarts.length ? `dalla battuta ${fromBar}` : `dalle battute ${fromBar}-${toBar}`;
   return r + (loopRun || $('loop').checked ? (r ? ', ' : '') + 'in ripetizione' : '');
 }
@@ -1352,7 +1355,7 @@ function drawStartMark(drag) {
   if (!svg) return;
   svg.querySelectorAll('.startmark').forEach((e) => e.remove());
   const r = drag || { from: fromBar, to: toBar }, loopOn = $('loop').checked;
-  if (!bars || (!drag && !loopOn && r.from <= 1 && r.to >= barStarts.length)) return;
+  if (!bars || (!drag && !loopOn && T.isFullRange(r.from, r.to, barStarts.length))) return;
   const groups = [];
   for (let i = r.from - 1; i <= r.to - 1 && bars[i]; i++) {
     const b = bars[i], g = groups[groups.length - 1];
@@ -1381,12 +1384,14 @@ function setRange(a, b) {
   const r = T.normalizeRange(a, b, barStarts.length);
   fromBar = r.from; toBar = r.to;
   $('from').value = fromBar; $('to').value = toBar;
+  $('rangeall').hidden = T.isFullRange(fromBar, toBar, barStarts.length);
   drawStartMark();
   guideKey = ''; updateGuide(performance.now());
   if (!session) setStatus(idleStatus());
   saveSettings();
 }
 const setFromBar = (n) => setRange(n, Math.max(toBar, Math.floor(n) || 1));
+$('rangeall').onclick = () => setRange(1, barStarts.length);
 $('from').onchange = () => setFromBar(Number($('from').value));
 $('to').onchange = () => setRange(fromBar, Math.max(fromBar, Number($('to').value)));
 ['from', 'to', 'loopgap'].forEach((id) => $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); }));
