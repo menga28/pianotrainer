@@ -4,6 +4,7 @@
     python3 server.py                      # http://localhost:8000, dati in data/pianotrainer.db
     python3 server.py --host 0.0.0.0       # raggiungibile anche dalle altre macchine della rete
     python3 server.py --data /percorso     # cartella dei dati (o il vecchio file progress.json: il DB sta nella stessa cartella)
+    python3 server.py --scores /percorso   # cartella dei file degli spartiti importati (default spartiti/miei)
     python3 server.py --import-legacy      # rilegge i vecchi file JSON e aggiunge ciò che manca al DB (non cancella né sovrascrive nulla)
 
 Solo libreria standard (sqlite3). Nessun login: chi raggiunge il server può leggere e scrivere i dati. Per questo di default ascolta
@@ -18,6 +19,9 @@ per un backup copiare i tre file a server fermo, oppure `sqlite3 pianotrainer.db
   GET, PUT e DELETE /api/runs/<id>; POST /api/runs/fetch (più dettagli in una richiesta) e POST /api/runs/batch (più prove da inviare e da cancellare in una richiesta).
   Una prova non cambia mai (stesso id = stessa prova). DELETE toglie la prova e lascia una «lapide» (tabella deleted): da allora quell'id non si può
   più creare (PUT = 410) e le altre macchine, leggendo l'elenco, tolgono la loro copia invece di rimandarla.
+- Spartiti importati (GET /api/scores = metadati, GET /api/scores/<id> = il MusicXML, POST /api/scores {name, xml, bpm?, filename?}, DELETE /api/scores/<id>): riga nella tabella scores
+  e, best effort, file spartiti/miei/<slug>.musicxml (+ <slug>.json con nome e bpm). Il server controlla tutto da solo (dimensione, XML ben formato, nessun DOCTYPE/ENTITY, slug del file,
+  nome unico). All'avvio importa nel DB i file di spartiti/miei che mancano. Dettaglio: docs/claude/importa-spartiti.md.
 - Migrazione: al primo avvio con la cartella dei vecchi file (progress.json, runs/<id>.json, runs/<id>.deleted) li importa nel DB e li lascia dove sono (mai cancellati).
   L'importazione è idempotente e non sovrascrive ciò che c'è già nel DB. Un DB rovinato si rinomina (pianotrainer.db.corrotto-<data>) e si riparte, reimportando i vecchi file se ci sono.
 """
@@ -30,7 +34,9 @@ import re
 import sqlite3
 import sys
 import time
+import unicodedata
 import urllib.parse
+import xml.etree.ElementTree as ET
 from contextlib import contextmanager
 from functools import partial
 from http import HTTPStatus
@@ -43,6 +49,8 @@ LEGACY_PROGRESS = 'progress.json'
 LEGACY_RUNS = 'runs'
 API = '/api/progress'
 RUNS_API = '/api/runs'
+SCORES_API = '/api/scores'
+SCORES_DIR = os.path.join(ROOT, 'spartiti', 'miei')
 MAX_BYTES = 2 * 1024 * 1024
 MAX_RUN_BYTES = 1024 * 1024
 MAX_BATCH_BYTES = 16 * 1024 * 1024
@@ -50,6 +58,13 @@ MAX_FETCH_BYTES = 64 * 1024
 MAX_BATCH_IDS = 100
 MAX_BATCH_DELETE = 1000
 MAX_PAGE = 200
+MAX_SCORE_BYTES = 2 * 1024 * 1024
+MAX_SCORE_BODY = 3 * MAX_SCORE_BYTES
+SCORE_NAME_MAX = 80
+SCORE_BPM_MIN, SCORE_BPM_MAX, SCORE_BPM_DEFAULT = 40, 160, 80
+SCORE_CATEGORY = 'Miei'
+SCORE_ID = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
+SCORE_ID_MAX = 70
 RUN_ID = re.compile(r'\d{10,14}-(wait|timed)-[0-9a-f]{8}')
 NONE_ETAG = '"none"'
 SCHEMA_VERSION = 1
@@ -66,6 +81,11 @@ CREATE INDEX IF NOT EXISTS runs_score_id ON runs (score, id);
 CREATE INDEX IF NOT EXISTS runs_score_mode_id ON runs (score, mode, id);
 CREATE INDEX IF NOT EXISTS runs_mode_id ON runs (mode, id);
 CREATE TABLE IF NOT EXISTS deleted (id TEXT PRIMARY KEY, at TEXT) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS scores (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE, category TEXT NOT NULL, bpm INTEGER NOT NULL,
+    time_sig TEXT NOT NULL, beats_per_bar INTEGER NOT NULL, filename TEXT, xml BLOB NOT NULL, at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS score_tombstones (id TEXT PRIMARY KEY) WITHOUT ROWID;
 '''
 
 
@@ -338,9 +358,226 @@ class RunStore:
         return out
 
 
+class ScoreError(Exception):
+    """Spartito rifiutato: status HTTP, frase leggibile e, se serve, il campo che ha dato il problema."""
+
+    def __init__(self, status, message, field=None):
+        super().__init__(message)
+        self.status, self.message, self.field = status, message, field
+
+
+def clean_name(name):
+    """Il nome come lo salva il server: spazi e caratteri di controllo ridotti a uno spazio, senza spazi ai bordi."""
+    return re.sub(r'[\x00-\x1f\x7f\s]+', ' ', name).strip() if isinstance(name, str) else ''
+
+
+def check_name(name):
+    """Il nome pulito, o ScoreError(400)."""
+    if not isinstance(name, str):
+        raise ScoreError(400, 'serve un nome (testo)', 'name')
+    c = clean_name(name)
+    if not c:
+        raise ScoreError(400, 'scrivi un nome per lo spartito', 'name')
+    if len(c) > SCORE_NAME_MAX:
+        raise ScoreError(400, 'nome troppo lungo: al massimo %d caratteri' % SCORE_NAME_MAX, 'name')
+    if not any(ch.isalnum() for ch in c):
+        raise ScoreError(400, 'il nome deve contenere almeno una lettera o un numero', 'name')
+    return c
+
+
+def slugify(name):
+    """Nome del file e id: solo a-z, 0-9 e trattini (accenti tolti), al più 60 caratteri; senza lettere latine, 'spartito-' + impronta del nome. Mai un percorso."""
+    s = unicodedata.normalize('NFKD', name).encode('ascii', 'ignore').decode('ascii').lower()
+    s = re.sub(r'[^a-z0-9]+', '-', s).strip('-')[:60].strip('-')
+    return s or 'spartito-' + hashlib.sha1(name.encode('utf-8', 'replace')).hexdigest()[:8]
+
+
+def valid_score_id(sid):
+    return isinstance(sid, str) and len(sid) <= SCORE_ID_MAX and SCORE_ID.fullmatch(sid) is not None
+
+
+def clamp_bpm(v):
+    return min(SCORE_BPM_MAX, max(SCORE_BPM_MIN, int(round(v))))
+
+
+def parse_score(raw):
+    """Controlla un MusicXML (byte UTF-8) senza fidarsi della pagina: dimensione, nessun DOCTYPE/ENTITY (XXE, «billion laughs»), XML ben formato,
+    radice score-partwise, tempo in chiave semplice con battuta di un numero intero di quarti. Ritorna {title, beats, beat_type, beats_per_bar, tempo}."""
+    if len(raw) > MAX_SCORE_BYTES:
+        raise ScoreError(413, 'file troppo grande (al massimo %d MB)' % (MAX_SCORE_BYTES // (1024 * 1024)), 'xml')
+    try:
+        text = raw.decode('utf-8')
+    except UnicodeDecodeError:
+        raise ScoreError(400, 'il file deve essere in UTF-8', 'xml')
+    low = text.lower()
+    if '<!doctype' in low or '<!entity' in low:
+        raise ScoreError(400, 'il file contiene dichiarazioni DOCTYPE/ENTITY non ammesse', 'xml')
+    try:
+        root = ET.fromstring(raw)
+    except (ET.ParseError, ValueError) as e:
+        raise ScoreError(400, 'XML non ben formato: %s' % e, 'xml')
+    if root.tag != 'score-partwise':
+        raise ScoreError(400, 'non è un MusicXML score-partwise', 'xml')
+    t = root.find('.//time')
+    beats, beat_type = ((t.findtext('beats') or '').strip(), (t.findtext('beat-type') or '').strip()) if t is not None else ('', '')
+    if not (beats.isdigit() and beat_type.isdigit() and int(beats) > 0 and int(beat_type) > 0):
+        raise ScoreError(400, 'manca il tempo in chiave o non è un tempo semplice (come 4/4, 3/4, 6/8)', 'xml')
+    bpb = int(beats) * 4 / int(beat_type)
+    if bpb != int(bpb) or not 1 <= bpb <= 16:
+        raise ScoreError(400, 'il tempo %s/%s non ha un numero intero di quarti per battuta' % (beats, beat_type), 'xml')
+    title = (root.findtext('movement-title') or root.findtext('work/work-title') or '').strip() or None
+    tempo = None
+    for snd in root.iter('sound'):
+        try:
+            v = float(snd.get('tempo', ''))
+        except ValueError:
+            continue
+        if v > 0:
+            tempo = v
+            break
+    return {'title': title, 'beats': int(beats), 'beat_type': int(beat_type), 'beats_per_bar': int(bpb), 'tempo': tempo}
+
+
+class ScoreStore:
+    """Spartiti importati: la riga nel DB è la copia che comanda; il file <slug>.musicxml (con <slug>.json: nome e bpm) in spartiti/miei è una copia
+    in più, best effort (cartella non scrivibile = solo DB), che un clone della repo ritrova all'avvio (import_scores)."""
+
+    KEYS = ('id', 'name', 'category', 'bpm', 'timeSig', 'beatsPerBar', 'filename', 'at')
+
+    def __init__(self, db, directory):
+        self.db = db
+        self.dir = directory
+
+    def list(self):
+        with self.db.read() as con:
+            rows = con.execute('SELECT id, name, category, bpm, time_sig, beats_per_bar, filename, at FROM scores ORDER BY rowid').fetchall()
+        return [dict(zip(self.KEYS, r)) for r in rows]
+
+    def read(self, sid):
+        with self.db.read() as con:
+            row = con.execute('SELECT xml FROM scores WHERE id = ?', (sid,)).fetchone()
+        return bytes(row[0]) if row else None
+
+    def _paths(self, sid):
+        return os.path.join(self.dir, sid + '.musicxml'), os.path.join(self.dir, sid + '.json')
+
+    def create(self, name, raw, bpm=None, filename=None):
+        """Valida e salva. Ritorna i metadati (con file = percorso o None, e fileError se il file non si è potuto scrivere). Mai sovrascrive."""
+        meta = parse_score(raw)
+        name = check_name(name)
+        if bpm is None:
+            bpm = clamp_bpm(meta['tempo']) if meta['tempo'] else SCORE_BPM_DEFAULT
+        elif isinstance(bpm, bool) or not isinstance(bpm, (int, float)) or not math.isfinite(bpm) or not SCORE_BPM_MIN <= bpm <= SCORE_BPM_MAX:
+            raise ScoreError(400, 'bpm di partenza non valido (da %d a %d)' % (SCORE_BPM_MIN, SCORE_BPM_MAX), 'bpm')
+        bpm = int(round(bpm))
+        filename = filename[:200] if isinstance(filename, str) else None
+        sid, key = slugify(name), name.casefold()
+        time_sig = '%d/%d' % (meta['beats'], meta['beat_type'])
+        with self.db.write() as con:
+            if con.execute('SELECT 1 FROM scores WHERE name_key = ?', (key,)).fetchone():
+                raise ScoreError(409, 'esiste già uno spartito importato chiamato «%s»' % name, 'name')
+            if con.execute('SELECT 1 FROM scores WHERE id = ?', (sid,)).fetchone():
+                raise ScoreError(409, 'esiste già uno spartito importato con un nome che dà lo stesso file (%s): scegli un nome diverso' % sid, 'name')
+            tomb = con.execute('SELECT 1 FROM score_tombstones WHERE id = ?', (sid,)).fetchone()
+            if not tomb and os.path.exists(self._paths(sid)[0]):
+                raise ScoreError(409, 'in spartiti/miei c\'è già un file %s.musicxml che non è nel database: scegli un nome diverso' % sid, 'file')
+            at = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+            con.execute('INSERT INTO scores (id, name, name_key, category, bpm, time_sig, beats_per_bar, filename, xml, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                        (sid, name, key, SCORE_CATEGORY, bpm, time_sig, meta['beats_per_bar'], filename, raw, at))
+            con.execute('DELETE FROM score_tombstones WHERE id = ?', (sid,))
+        out = {'id': sid, 'name': name, 'category': SCORE_CATEGORY, 'bpm': bpm, 'timeSig': time_sig, 'beatsPerBar': meta['beats_per_bar'], 'filename': filename, 'at': at}
+        try:
+            os.makedirs(self.dir, exist_ok=True)
+            xml_path, side_path = self._paths(sid)
+            side = json.dumps({'name': name, 'bpm': bpm, 'category': SCORE_CATEGORY}, ensure_ascii=False, indent=2).encode('utf-8')
+            for path, data in ((xml_path, raw), (side_path, side)):
+                with open(path + '.tmp', 'wb') as f:
+                    f.write(data)
+                os.replace(path + '.tmp', path)
+            out['file'] = 'spartiti/miei/%s.musicxml' % sid
+        except OSError as e:
+            warn('spartito %s salvato solo nel database, file non scritto in %s: %s' % (sid, self.dir, e))
+            out['file'], out['fileError'] = None, 'non ho potuto scrivere in %s (%s): lo spartito resta nel database' % (self.dir, e.strerror or e)
+        return out
+
+    def delete(self, sid):
+        """Toglie la riga e i file. Se un file non si può togliere (cartella di sola lettura) lascia una lapide, così all'avvio non rientra. False se non c'era."""
+        with self.db.write() as con:
+            if not con.execute('SELECT 1 FROM scores WHERE id = ?', (sid,)).fetchone():
+                return False
+            con.execute('DELETE FROM scores WHERE id = ?', (sid,))
+            stuck = False
+            for path in self._paths(sid):
+                try:
+                    os.remove(path)
+                except FileNotFoundError:
+                    pass
+                except OSError as e:
+                    stuck = True
+                    warn('file %s non eliminato (%s): resta in spartiti/miei ma non verrà reimportato' % (path, e))
+            if stuck:
+                con.execute('INSERT OR IGNORE INTO score_tombstones (id) VALUES (?)', (sid,))
+        return True
+
+
+def import_scores(db, directory):
+    """Importa nel DB i file <slug>.musicxml di spartiti/miei che mancano (nome e bpm da <slug>.json se c'è, altrimenti dal titolo del file e da <sound tempo>).
+    Idempotente: ciò che il DB ha già non cambia; salta (con un avviso) file con nome non valido, collegamenti simbolici, file non validi o eliminati senza poterli togliere. Ritorna {imported, skipped}."""
+    report = {'imported': 0, 'skipped': 0}
+    try:
+        names = sorted(os.listdir(directory))
+    except OSError:
+        return report
+    with db.write() as con:
+        tomb = {r[0] for r in con.execute('SELECT id FROM score_tombstones')}
+        known = {r[0] for r in con.execute('SELECT id FROM scores')}
+        keys = {r[0] for r in con.execute('SELECT name_key FROM scores')}
+        for fname in names:
+            if not fname.endswith('.musicxml'):
+                continue
+            sid, path = fname[:-len('.musicxml')], os.path.join(directory, fname)
+            if sid in known or sid in tomb:
+                continue
+            try:
+                if os.path.islink(path) or not os.path.isfile(path):
+                    raise ScoreError(400, 'è un collegamento simbolico o non è un file')
+                if not valid_score_id(sid):
+                    raise ScoreError(400, 'il nome del file deve essere minuscolo, con solo lettere, numeri e trattini')
+                raw = _read_limited(path, MAX_SCORE_BYTES)
+                meta = parse_score(raw)
+            except (OSError, ValueError, ScoreError) as e:
+                report['skipped'] += 1
+                warn('spartito %s non importato (il file resta dov\'è): %s' % (fname, getattr(e, 'message', e)))
+                continue
+            try:
+                with open(os.path.join(directory, sid + '.json'), encoding='utf-8') as f:
+                    side = json.load(f)
+                if not isinstance(side, dict):
+                    side = {}
+            except (OSError, ValueError):
+                side = {}
+            base = (clean_name(side.get('name')) or clean_name(meta['title']) or sid.replace('-', ' '))[:SCORE_NAME_MAX].strip() or sid
+            name, n = base, 1
+            while name.casefold() in keys:
+                n += 1
+                suffix = ' (%d)' % n
+                name = base[:SCORE_NAME_MAX - len(suffix)].strip() + suffix
+            sbpm = side.get('bpm')
+            if isinstance(sbpm, (int, float)) and not isinstance(sbpm, bool) and math.isfinite(sbpm):
+                bpm = clamp_bpm(sbpm)
+            else:
+                bpm = clamp_bpm(meta['tempo']) if meta['tempo'] else SCORE_BPM_DEFAULT
+            con.execute('INSERT INTO scores (id, name, name_key, category, bpm, time_sig, beats_per_bar, filename, xml, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                        (sid, name, name.casefold(), SCORE_CATEGORY, bpm, '%d/%d' % (meta['beats'], meta['beat_type']), meta['beats_per_bar'], fname, raw, time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())))
+            keys.add(name.casefold())
+            report['imported'] += 1
+    return report
+
+
 class Handler(SimpleHTTPRequestHandler):
     store = None
     runs = None
+    scores = None
 
     def _send(self, status, body=b'', etag=None, ctype='application/json'):
         self.send_response(status)
@@ -384,6 +621,13 @@ class Handler(SimpleHTTPRequestHandler):
             self._bad('id prova non valido')
             return None
         return rid
+
+    def _score_id(self, path):
+        sid = urllib.parse.unquote(path[len(SCORES_API) + 1:])
+        if not valid_score_id(sid):
+            self._bad('id spartito non valido')
+            return None
+        return sid
 
     def _body(self, limit):
         """Il corpo della richiesta, o None dopo aver già risposto (411 senza Content-Length, 413 se più grande di limit)."""
@@ -454,6 +698,16 @@ class Handler(SimpleHTTPRequestHandler):
                     return
                 raw = self.runs.read(rid)
                 return self._send(HTTPStatus.OK, raw) if raw is not None else self._json(HTTPStatus.NOT_FOUND, {'error': 'prova non trovata'})
+            if path == SCORES_API:
+                return self._json(HTTPStatus.OK, {'scores': self.scores.list()})
+            if path.startswith(SCORES_API + '/'):
+                sid = self._score_id(path)
+                if sid is None:
+                    return
+                raw = self.scores.read(sid)
+                if raw is None:
+                    return self._json(HTTPStatus.NOT_FOUND, {'error': 'spartito non trovato'})
+                return self._send(HTTPStatus.OK, raw, etag_of(raw), 'application/xml; charset=utf-8')
             if path != API:
                 return self._json(HTTPStatus.NOT_FOUND, {'error': 'non trovato'})
             raw, etag = self.store.read()
@@ -502,11 +756,33 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split('?', 1)[0]
+        if path == SCORES_API:
+            return self._post_score()
         if path == RUNS_API + '/fetch':
             return self._fetch_runs()
         if path == RUNS_API + '/batch':
             return self._batch_runs()
         return self._no_method()
+
+    def _post_score(self):
+        """{"name", "xml", "bpm"?, "filename"?} -> 201 con i metadati. Il server controlla tutto da solo (nome, XML, slug del file, bpm, tempo letto dal file)."""
+        obj = self._json_body(MAX_SCORE_BODY)
+        if obj is None:
+            return
+        xml = obj.get('xml')
+        if not isinstance(xml, str) or not xml.strip():
+            return self._json(HTTPStatus.BAD_REQUEST, {'error': 'manca il file MusicXML (xml)', 'field': 'xml'})
+        try:
+            raw = xml.encode('utf-8')
+            res = self.scores.create(obj.get('name'), raw, obj.get('bpm'), obj.get('filename'))
+        except UnicodeEncodeError:
+            return self._json(HTTPStatus.BAD_REQUEST, {'error': 'il file contiene caratteri non validi', 'field': 'xml'})
+        except ScoreError as e:
+            body = {'error': e.message}
+            if e.field:
+                body['field'] = e.field
+            return self._json(e.status, body)
+        return self._json(HTTPStatus.CREATED, res)
 
     def _fetch_runs(self):
         """{"ids": [...]} -> {"runs": {id: dettaglio}, "missing": [id mancanti o cancellati]}. Il dettaglio è quello salvato, non ricodificato."""
@@ -538,6 +814,13 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_DELETE(self):
         path = self.path.split('?', 1)[0]
+        if path.startswith(SCORES_API + '/'):
+            sid = self._score_id(path)
+            if sid is None:
+                return
+            if not self.scores.delete(sid):
+                return self._json(HTTPStatus.NOT_FOUND, {'error': 'spartito non trovato'})
+            return self._send(HTTPStatus.OK, b'{}')
         if not path.startswith(RUNS_API + '/'):
             return self._no_method()
         rid = self._run_id(path)
@@ -573,9 +856,13 @@ def open_data(data, force_import=False):
     return db
 
 
-def make_server(host, port, data, force_import=False):
+def make_server(host, port, data, force_import=False, scores_dir=None):
     db = open_data(data, force_import)
-    handler = type('PianotrainerHandler', (Handler,), {'store': Store(db), 'runs': RunStore(db)})
+    scores_dir = scores_dir or SCORES_DIR
+    report = import_scores(db, scores_dir)
+    if report['imported'] or report['skipped']:
+        info('spartiti da %s: %d importati nel database, %d saltati' % (scores_dir, report['imported'], report['skipped']))
+    handler = type('PianotrainerHandler', (Handler,), {'store': Store(db), 'runs': RunStore(db), 'scores': ScoreStore(db, scores_dir)})
     httpd = ThreadingHTTPServer((host, port), partial(handler, directory=ROOT))
     httpd.db = db
     return httpd
@@ -586,9 +873,10 @@ if __name__ == '__main__':
     ap.add_argument('--host', default='127.0.0.1')
     ap.add_argument('--port', type=int, default=8000)
     ap.add_argument('--data', default=DEFAULT_DATA, help='cartella dei dati (default: data/); un percorso che finisce in .json è il vecchio progress.json: il DB sta nella sua cartella')
+    ap.add_argument('--scores', default=SCORES_DIR, help='cartella dei file degli spartiti importati (default: spartiti/miei)')
     ap.add_argument('--import-legacy', action='store_true', help='reimporta i vecchi file JSON (progress.json, runs/) aggiungendo ciò che manca al DB')
     a = ap.parse_args()
-    httpd = make_server(a.host, a.port, a.data, a.import_legacy)
+    httpd = make_server(a.host, a.port, a.data, a.import_legacy, a.scores)
     print('Pianotrainer su http://%s:%d  (dati in %s)' % (a.host, a.port, httpd.db.path))
     try:
         httpd.serve_forever()

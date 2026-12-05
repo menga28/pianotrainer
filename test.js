@@ -286,7 +286,7 @@ const at = (i) => 10000 + targets[i].beat * 1000;
 
 // --- spartiti per categoria
 {
-  assert.deepStrictEqual(T.SCORE_CATEGORIES, ['Esercizi', 'Principiante', 'Intermedio', 'Avanzato']);
+  assert.deepStrictEqual(T.SCORE_CATEGORIES, ['Esercizi', 'Principiante', 'Intermedio', 'Avanzato', 'Miei']);
   const list = [
     { name: 'a', category: 'Avanzato' }, { name: 'b', category: 'Esercizi' },
     { name: 'c', category: 'Principiante' }, { name: 'd', category: 'Esercizi' },
@@ -2122,51 +2122,20 @@ const refRootNames = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb'
 // --- file in spartiti/ e voci di SPARTITI (index.html): battute complete, tempo coerente con la voce, una voce per rigo, categorie popolate
 {
   const fs = require('fs'), path = require('path');
-  // Legge le battute di un MusicXML scritto come quelli di spartiti/ (un rigo = una voce; accordi con <chord/>; backup/forward ammessi).
-  function readXml(xml) {
-    const one = (re, what) => { const m = xml.match(re); if (!m) throw new Error('manca ' + what); return +m[1]; };
-    const divisions = one(/<divisions>(\d+)<\/divisions>/, 'divisions'), beats = one(/<beats>(\d+)<\/beats>/, 'beats'), beatType = one(/<beat-type>(\d+)<\/beat-type>/, 'beat-type');
-    const STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
-    const bars = [...xml.matchAll(/<measure\b[^>]*\bnumber="(\d+)"[^>]*>([\s\S]*?)<\/measure>/g)].map((m) => {
-      const sums = {}, notes = [];
-      for (const e of m[2].matchAll(/<note\b[\s\S]*?<\/note>/g)) {
-        const t = e[0], tag = (n) => (t.match(new RegExp(`<${n}>(-?\\d+)</${n}>`)) || [])[1];
-        const key = `${tag('staff') || 1}:${tag('voice') || 1}`, chord = /<chord\s*\/>/.test(t);
-        if (!chord) sums[key] = (sums[key] || 0) + Number(tag('duration'));
-        const p = t.match(/<step>([A-G])<\/step>(?:<alter>(-?\d)<\/alter>)?<octave>(\d)<\/octave>/);
-        notes.push({ staff: Number(tag('staff') || 1), rest: /<rest\b/.test(t), chord, midi: p ? 12 * (Number(p[3]) + 1) + STEP[p[1]] + Number(p[2] || 0) : null });
-      }
-      return { number: Number(m[1]), sums, notes, final: /<bar-style>light-heavy<\/bar-style>/.test(m[2]), newSystem: /<print\b[^>]*new-system="yes"/.test(m[2]) };
-    });
-    return { divisions, beats, beatType, barLen: (divisions * 4 * beats) / beatType, bars };
-  }
-  // Problemi di un file: stringhe, vuoto se tutto torna.
+  // Gli stessi criteri servono all'import di uno spartito nella pagina (T.checkMusicXml); per i file in spartiti/ si chiede in più la barra finale.
   function xmlProblems(xml) {
-    const r = readXml(xml), out = [], voices = {};
-    if (!r.bars.length) return ['nessuna battuta'];
-    r.bars.forEach((b, i) => {
-      if (b.number !== i + 1) out.push(`battuta ${i + 1}: numero ${b.number}`);
-      const ks = Object.keys(b.sums);
-      if (!ks.length) out.push(`battuta ${b.number}: vuota`);
-      ks.forEach((k) => {
-        if (b.sums[k] !== r.barLen) out.push(`battuta ${b.number}, rigo:voce ${k}: dura ${b.sums[k]} invece di ${r.barLen}`);
-        const [st, vo] = k.split(':');
-        (voices[st] = voices[st] || new Set()).add(vo);
-      });
-      b.notes.filter((n) => n.midi !== null && (n.midi < 21 || n.midi > 108)).forEach((n) => out.push(`battuta ${b.number}: nota fuori dal pianoforte (${n.midi})`));
-    });
-    Object.entries(voices).forEach(([st, v]) => { if (v.size > 1) out.push(`rigo ${st}: più voci (${[...v].join(', ')})`); });
-    if (!r.bars[r.bars.length - 1].final) out.push('manca la barra finale light-heavy sull\'ultima battuta');
-    if (!r.bars.some((b) => b.notes.some((n) => !n.rest))) out.push('nessuna nota da suonare');
+    const r = T.checkMusicXml(xml), out = r.problems.slice();
+    if (!out.length && !r.info.finalBar) out.push('manca la barra finale light-heavy sull\'ultima battuta');
     return out;
   }
+  const readXml = (xml) => T.checkMusicXml(xml).info;
 
   // il controllo stesso: battute lunghe o corte, più voci su un rigo, barra finale mancante
   const mk = (bars, extra = '') => `<score-partwise><part id="P1">${bars.map((b, i) => `<measure number="${i + 1}">${i ? '' : '<attributes><divisions>2</divisions><time><beats>3</beats><beat-type>4</beat-type></time></attributes>'}${b}${i === bars.length - 1 ? extra : ''}</measure>`).join('')}</part></score-partwise>`;
   const nt = (d, v = 1, chord = false) => `<note>${chord ? '<chord/>' : ''}<pitch><step>C</step><octave>4</octave></pitch><duration>${d}</duration><voice>${v}</voice></note>`;
   const fin = '<barline location="right"><bar-style>light-heavy</bar-style></barline>';
   assert.deepStrictEqual(xmlProblems(mk([nt(2) + nt(2) + nt(2), nt(6, 1) + nt(6, 1, true)], fin)), []);
-  assert.match(xmlProblems(mk([nt(2) + nt(2) + nt(2), nt(2) + nt(2)], fin)).join(), /battuta 2.*dura 4 invece di 6/);
+  assert.match(xmlProblems(mk([nt(2) + nt(2) + nt(2), nt(2) + nt(2)], fin)).join(), /battuta 2.*dura 2 invece di 3 quarti/);
   assert.match(xmlProblems(mk([nt(6) + '<backup><duration>6</duration></backup>' + nt(6, 2)], fin)).join(), /più voci/);
   assert.match(xmlProblems(mk([nt(6)])).join(), /barra finale/);
 
@@ -2177,8 +2146,8 @@ const refRootNames = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb'
   assert.strictEqual(new Set(spartiti.map((s) => s.name)).size, spartiti.length, 'nomi di spartiti doppi');
   T.groupByCategory(spartiti);
 
-  // ogni categoria ha almeno 3 spartiti
-  T.SCORE_CATEGORIES.forEach((c) => assert.ok(spartiti.filter((s) => s.category === c).length >= 3, `categoria ${c}: meno di 3 spartiti`));
+  // ogni categoria ha almeno 3 spartiti (esclusa «Miei»: si riempie con gli spartiti importati, che non sono nella repo)
+  T.SCORE_CATEGORIES.filter((c) => c !== 'Miei').forEach((c) => assert.ok(spartiti.filter((s) => s.category === c).length >= 3, `categoria ${c}: meno di 3 spartiti`));
 
   const used = new Set();
   spartiti.filter((s) => s.xml).forEach((s) => {
@@ -2188,7 +2157,7 @@ const refRootNames = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb'
     const xml = fs.readFileSync(path.join(__dirname, s.xml), 'utf8'), r = readXml(xml);
     assert.deepStrictEqual(xmlProblems(xml), [], `${s.name} (${s.xml})`);
     assert.strictEqual(s.timeSig, `${r.beats}/${r.beatType}`, `${s.name}: tempo in chiave diverso dal file`);
-    const bpb = (r.beats * 4) / r.beatType;
+    const bpb = r.beatsPerBar;
     assert.ok(Number.isInteger(bpb) && bpb >= 1 && bpb <= 16, `${s.name}: battuta di ${bpb} quarti, la pagina vuole un numero intero di battiti`);
     assert.strictEqual(s.beatsPerBar, bpb, `${s.name}: beatsPerBar diverso dal file`);
     assert.ok(Number.isInteger(s.bpm) && s.bpm >= 20 && s.bpm <= 240, `${s.name}: bpm ${s.bpm}`);
@@ -2931,6 +2900,146 @@ const refRootNames = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb'
   assert.deepStrictEqual(T.toggleRange({ from: 1, to: 8, saved: null }, 8), { from: 1, to: 8, saved: null }, 'niente da riaccendere: nessun cambio');
   assert.deepStrictEqual(T.toggleRange({ from: 8, to: 8, saved: null }, 8), { from: 1, to: 8, saved: { from: 8, to: 8 } }, 'anche una battuta sola');
   assert.deepStrictEqual(T.toggleRange({ from: 1, to: 7, saved: null }, 8), { from: 1, to: 8, saved: { from: 1, to: 7 } }, 'finisce prima dell\'ultima: è una selezione');
+}
+
+// --- importa spartito: controllo di un MusicXML (stessi criteri dei file in spartiti/), DOCTYPE, nomi, BPM, zip .mxl
+{
+  const zlib = require('zlib');
+  const bar = (n, body) => `<measure number="${n}">${body}</measure>`;
+  const attrs = (extra = '') => `<attributes><divisions>2</divisions><key><fifths>0</fifths></key><time><beats>3</beats><beat-type>4</beat-type></time>${extra}</attributes>`;
+  const note = (d, o = {}) => `<note>${o.chord ? '<chord/>' : ''}${o.grace ? '<grace/>' : ''}${o.rest ? '<rest/>' : `<pitch><step>${o.step || 'C'}</step>${o.alter ? `<alter>${o.alter}</alter>` : ''}<octave>${o.oct || 4}</octave></pitch>`}${o.grace ? '' : `<duration>${d}</duration>`}${o.voice ? `<voice>${o.voice}</voice>` : ''}${o.staff ? `<staff>${o.staff}</staff>` : ''}</note>`;
+  const full = (n, pre = '') => bar(n, pre + note(2) + note(2) + note(2));
+  const doc = (parts, head = '') => `<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1">${head}${parts}</score-partwise>`;
+  const part = (id, bars) => `<part id="${id}">${bars}</part>`;
+  const fin = '<barline location="right"><bar-style>light-heavy</bar-style></barline>';
+  const back = '<backup><duration>6</duration></backup>';
+  const title = '<movement-title>Mia &amp; tua</movement-title>';
+  const good = doc(part('P1', full(1, attrs()) + full(2) + bar(3, note(2) + note(2) + note(2) + fin)), title + '<part-list><score-part id="P1"/></part-list>');
+  const probs = (x) => T.checkMusicXml(x).problems.join(' | ');
+  const one = (body) => doc(part('P1', body));
+
+  // un file buono: nessun problema e i dati per il riepilogo
+  const r = T.checkMusicXml(good);
+  assert.deepStrictEqual(r.problems, []);
+  assert.deepStrictEqual({ ...r.info }, { title: 'Mia & tua', bars: 3, beats: 3, beatType: 4, beatsPerBar: 3, staves: 1, notes: 9, tempo: null, finalBar: true });
+  assert.strictEqual(T.checkMusicXml(good.replace('<part id', '<direction><sound tempo="72.4"/></direction><part id')).info.tempo, 72, 'tempo di <sound tempo>, arrotondato');
+  assert.strictEqual(T.checkMusicXml(good.replace(title, '<work><work-title>Sonatina</work-title></work>')).info.title, 'Sonatina');
+  assert.strictEqual(T.checkMusicXml(good.replace(title, '')).info.title, null);
+  assert.strictEqual(T.checkMusicXml(good.replace(title, '<movement-title>A &#233; &lt;b&gt;</movement-title>')).info.title, 'A é <b>', 'entità XML nel titolo');
+  assert.deepStrictEqual(T.checkMusicXml(good.replace('<part-list>', '<!-- <part id="X"> <repeat/> --><part-list>')).problems, [], 'i commenti non contano');
+
+  // non è MusicXML o non è del tipo supportato
+  assert.match(probs('<html></html>'), /MusicXML/);
+  assert.match(probs(''), /MusicXML/);
+  assert.match(probs('<score-timewise><part id="P1"/></score-timewise>'), /score-timewise/);
+  assert.match(probs(doc('')), /nessuna battuta/);
+  // battute incomplete (anche l'anacrusi) e numerazione
+  assert.match(probs(one(full(1, attrs()) + bar(2, note(2) + note(2)))), /battuta 2.*dura 2 invece di 3 quarti/);
+  assert.match(probs(one(bar(1, attrs() + note(2)))), /battuta 1.*dura 1 invece di 3 quarti.*anacrusi/);
+  assert.match(probs(one(bar(0, attrs() + note(6)))), /battuta 1: numero «0»/);
+  assert.match(probs(one(bar('X1', attrs() + note(6)))), /battuta 1: numero «X1»/);
+  assert.match(probs(one(bar(1, attrs()))), /vuota/);
+  // più strumenti, più righi, più voci
+  assert.match(probs(doc(part('P1', bar(1, attrs() + note(6))) + part('P2', bar(1, attrs() + note(6))))), /più strumenti \(2 parti\)/);
+  assert.match(probs(one(bar(1, attrs('<staves>3</staves>') + note(6, { staff: 1 }) + back + note(6, { staff: 2 }) + back + note(6, { staff: 3 })))), /più di due righi/);
+  assert.deepStrictEqual(T.checkMusicXml(one(bar(1, attrs('<staves>2</staves>') + note(6, { staff: 1 }) + back + note(6, { staff: 2 }) + fin))).problems, [], 'due righi, una voce ciascuno');
+  assert.strictEqual(T.checkMusicXml(one(bar(1, attrs('<staves>2</staves>') + note(6, { staff: 1 }) + back + note(6, { staff: 2 })))).info.staves, 2);
+  assert.match(probs(one(bar(1, attrs() + note(6, { voice: 1 }) + back + note(6, { voice: 2 })))), /rigo 1: più voci \(1, 2\)/);
+  // tempo: cambia durante il brano, non intero, non riconosciuto, mancante
+  assert.match(probs(one(full(1, attrs()) + bar(2, '<attributes><time><beats>4</beats><beat-type>4</beat-type></time></attributes>' + note(8)))), /tempo in chiave cambia/);
+  assert.match(probs(one(bar(1, attrs().replace('<beats>3</beats><beat-type>4', '<beats>5</beats><beat-type>8') + note(5)))), /battuta di 2\.5 quarti/);
+  assert.match(probs(one(bar(1, attrs().replace('<beats>3</beats>', '<beats>3+2</beats>') + note(6)))), /tempo in chiave non riconosciuto/);
+  assert.match(probs(one(bar(1, note(6)))), /manca il tempo in chiave/);
+  assert.match(probs(one(bar(1, '<attributes><time><beats>3</beats><beat-type>4</beat-type></time></attributes>' + note(6)))), /divisions/);
+  // il 6/8 si conta in quarti (3 per battuta), come Greensleeves
+  assert.strictEqual(T.checkMusicXml(one(bar(1, attrs().replace('<beats>3</beats><beat-type>4', '<beats>6</beats><beat-type>8') + note(6)))).info.beatsPerBar, 3);
+  // divisions può cambiare tra battute senza rendere incomplete le battute
+  assert.deepStrictEqual(T.checkMusicXml(one(full(1, attrs()) + bar(2, '<attributes><divisions>4</divisions></attributes>' + note(4) + note(4) + note(4)))).problems, []);
+  // elementi non supportati
+  assert.match(probs(one(bar(1, attrs() + note(0, { grace: true }) + note(6)))), /abbellimento/);
+  assert.match(probs(one(bar(1, attrs() + note(6) + '<barline location="right"><repeat direction="backward"/></barline>'))), /ritornell/i);
+  assert.match(probs(one(bar(1, attrs() + '<note><unpitched><display-step>E</display-step><display-octave>4</display-octave></unpitched><duration>6</duration></note>'))), /senza altezza/);
+  assert.match(probs(one(bar(1, attrs() + note(6, { oct: 9 })))), /battuta 1: nota fuori dal pianoforte/);
+  assert.match(probs(one(bar(1, attrs() + note(2, { rest: true }) + note(4, { rest: true })))), /nessuna nota da suonare/);
+  // un accordo non allunga la battuta; l'alterazione decimale è accettata
+  assert.deepStrictEqual(T.checkMusicXml(one(bar(1, attrs() + note(6) + note(6, { chord: true, step: 'E', alter: '1.0' })))).problems, []);
+  assert.deepStrictEqual(T.checkMusicXml(one(bar(1, attrs().replace('<divisions>2', '<divisions>6') + note(6) + note(4) + note(4) + note(4)))).problems, [], 'terzina di crome (durate in divisioni)');
+
+  // DOCTYPE: quello standard di MuseScore si toglie, ogni altra dichiarazione si rifiuta
+  const pub = '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">';
+  assert.deepStrictEqual(T.stripDoctype('<?xml version="1.0"?>\n' + pub + '\n<score-partwise/>'), { xml: '<?xml version="1.0"?>\n\n<score-partwise/>', problem: null });
+  assert.strictEqual(T.stripDoctype('<?xml version="1.0"?><!DOCTYPE score-partwise SYSTEM "x.dtd"><score-partwise/>').problem, null);
+  assert.deepStrictEqual(T.stripDoctype('<score-partwise/>'), { xml: '<score-partwise/>', problem: null });
+  assert.match(T.stripDoctype('<!DOCTYPE a [<!ENTITY x "y">]><score-partwise>&x;</score-partwise>').problem, /DOCTYPE|ENTITY/);
+  assert.match(T.stripDoctype('<!DOCTYPE a [ ]><score-partwise/>').problem, /DOCTYPE|ENTITY/);
+  assert.match(T.stripDoctype('<score-partwise><!ENTITY x "y"></score-partwise>').problem, /ENTITY/);
+  assert.match(T.stripDoctype(pub + '<!-- <!DOCTYPE x> --><score-partwise/>').problem, /DOCTYPE/, 'un secondo DOCTYPE, anche in un commento: il server lo rifiuterebbe');
+  assert.match(T.stripDoctype('<!doctype a [<!entity x "y">]><score-partwise/>').problem, /DOCTYPE|ENTITY/, 'minuscole');
+
+  // nomi
+  assert.strictEqual(T.cleanScoreName('  Mia \t canzone\n 2 \u0000 '), 'Mia canzone 2');
+  assert.strictEqual(T.cleanScoreName(null), '');
+  assert.strictEqual(T.scoreNameProblem('Mia canzone', ['Altro']), null);
+  assert.match(T.scoreNameProblem('   ', []), /nome/i);
+  assert.match(T.scoreNameProblem('...', []), /lettera o un numero/);
+  assert.match(T.scoreNameProblem('x'.repeat(81), []), /80 caratteri/);
+  assert.strictEqual(T.scoreNameProblem('x'.repeat(80), []), null);
+  assert.match(T.scoreNameProblem('scala di c', ['Scala di C']), /Esiste già.*«scala di c»/, 'doppio senza distinguere le maiuscole');
+  assert.match(T.scoreNameProblem('Scala  di   C', ['Scala di C']), /Esiste già/, 'spazi in più ignorati');
+  assert.strictEqual(T.suggestScoreName('Il mio brano', 'x.musicxml'), 'Il mio brano');
+  assert.strictEqual(T.suggestScoreName(null, 'mia_canzone-2.MusicXML'), 'mia canzone 2');
+  assert.strictEqual(T.suggestScoreName('', 'brano.xml'), 'brano');
+  assert.strictEqual(T.suggestScoreName(null, 'brano.mxl'), 'brano');
+  assert.strictEqual(T.suggestScoreName(null, '.xml'), 'Spartito importato');
+  assert.strictEqual(T.suggestScoreName('x'.repeat(200), 'a.xml').length, 80);
+  assert.strictEqual(T.uniqueScoreName('Brano', ['Altro']), 'Brano');
+  assert.strictEqual(T.uniqueScoreName('Brano', ['brano', 'Brano (2)']), 'Brano (3)');
+  // BPM
+  assert.strictEqual(T.cleanScoreBpm(72), 72);
+  assert.strictEqual(T.cleanScoreBpm('90'), 90);
+  assert.strictEqual(T.cleanScoreBpm(72.6), 73);
+  assert.strictEqual(T.cleanScoreBpm(10), T.SCORE_BPM_MIN, 'troppo lento: al minimo');
+  assert.strictEqual(T.cleanScoreBpm(500), T.SCORE_BPM_MAX, 'troppo veloce: al massimo');
+  assert.strictEqual(T.cleanScoreBpm(null), 80, 'senza dato: 80');
+  assert.strictEqual(T.cleanScoreBpm('abc', 60), 60);
+  assert.strictEqual(T.cleanScoreBpm(NaN), 80);
+  assert.deepStrictEqual([T.SCORE_BPM_MIN, T.SCORE_BPM_MAX], [40, 160], 'come min e max del campo BPM');
+
+  // zip (.mxl): elenco dei file e scelta di quello da leggere
+  const crc = (buf) => { const t = []; let c, x = 0xffffffff; for (let n = 0; n < 256; n++) { c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } for (const b of buf) x = t[(x ^ b) & 255] ^ (x >>> 8); return (x ^ 0xffffffff) >>> 0; };
+  function makeZip(files, opts = {}) {
+    const chunks = [], cd = [];
+    let off = 0;
+    files.forEach(({ name, data, store }) => {
+      const raw = Buffer.from(data), comp = store ? raw : zlib.deflateRawSync(raw), nm = Buffer.from(name), method = store ? 0 : 8, xl = opts.extra || 0;
+      const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(opts.flags || 0, 6); lh.writeUInt16LE(method, 8); lh.writeUInt32LE(crc(raw), 14); lh.writeUInt32LE(comp.length, 18); lh.writeUInt32LE(raw.length, 22); lh.writeUInt16LE(nm.length, 26); lh.writeUInt16LE(xl, 28);
+      const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(opts.flags || 0, 8); ch.writeUInt16LE(method, 10); ch.writeUInt32LE(crc(raw), 16); ch.writeUInt32LE(comp.length, 20); ch.writeUInt32LE(raw.length, 24); ch.writeUInt16LE(nm.length, 28); ch.writeUInt32LE(off, 42);
+      cd.push(Buffer.concat([ch, nm]));
+      chunks.push(lh, nm, Buffer.alloc(xl), comp);
+      off += 30 + nm.length + xl + comp.length;
+    });
+    const cdBuf = Buffer.concat(cd), eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(files.length, 8); eocd.writeUInt16LE(files.length, 10); eocd.writeUInt32LE(cdBuf.length, 12); eocd.writeUInt32LE(off, 16);
+    return new Uint8Array(Buffer.concat([...chunks, cdBuf, eocd]));
+  }
+  const container = '<?xml version="1.0"?><container><rootfiles><rootfile full-path="score/brano.xml" media-type="application/vnd.recordare.musicxml+xml"/></rootfiles></container>';
+  const zip = makeZip([{ name: 'mimetype', data: 'application/vnd.recordare.musicxml', store: true }, { name: 'META-INF/container.xml', data: container }, { name: 'score/brano.xml', data: good }]);
+  const ents = T.zipEntries(zip);
+  assert.deepStrictEqual(ents.map((e) => [e.name, e.method]), [['mimetype', 0], ['META-INF/container.xml', 8], ['score/brano.xml', 8]]);
+  const bytesOf = (e) => { const sl = Buffer.from(zip.subarray(e.dataStart, e.dataStart + e.compressedSize)); return e.method === 0 ? sl : zlib.inflateRawSync(sl); };
+  ents.forEach((e) => assert.strictEqual(bytesOf(e).length, e.size, e.name));
+  assert.strictEqual(bytesOf(ents[2]).toString(), good, 'il contenuto torna');
+  assert.strictEqual(T.zipEntries(makeZip([{ name: 'a.xml', data: 'x', store: true }], { extra: 7 }))[0].dataStart, 30 + 5 + 7, 'campo extra del local header');
+  assert.strictEqual(T.mxlRootPath(container), 'score/brano.xml');
+  assert.strictEqual(T.mxlRootPath('<container><rootfiles><rootfile media-type="x" full-path=\'a b/c.xml\'/></rootfiles></container>'), 'a b/c.xml');
+  assert.strictEqual(T.mxlRootPath('<container/>'), null);
+  assert.strictEqual(T.mxlFallback(ents), 'score/brano.xml', 'senza container: il primo .xml fuori da META-INF');
+  assert.strictEqual(T.mxlFallback([{ name: 'META-INF/container.xml' }, { name: 'x.png' }]), null);
+  assert.strictEqual(T.mxlFallback([{ name: 'a.musicxml' }, { name: 'b.xml' }]), 'a.musicxml');
+  assert.throws(() => T.zipEntries(new Uint8Array([1, 2, 3])), /zip/i);
+  assert.throws(() => T.zipEntries(new Uint8Array(0)), /zip/i);
+  assert.throws(() => T.zipEntries(makeZip([{ name: 'a.xml', data: 'x' }], { flags: 1 })), /cifrat/);
+  assert.throws(() => T.zipEntries(zip.slice(0, zip.length - 30)), /zip/i, 'troncato');
 }
 
 console.log('tutti i test passati');
