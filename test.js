@@ -53,6 +53,8 @@ const at = (i) => 10000 + targets[i].beat * 1000;
   // tutto perfetto
   const s = mk();
   targets.forEach((t, i) => assert.strictEqual(s.press(t.midi, at(i) + 20).type, 'ok'));
+  assert.ok(!s.finished); // l'ultima semiminima va ancora tenuta (HOLD_MIN_BEATS)
+  s.tick(at(targets.length - 1) + 750);
   assert.ok(s.finished);
   const m = T.summary(s);
   assert.strictEqual(m.ok, 12);
@@ -116,6 +118,7 @@ const at = (i) => 10000 + targets[i].beat * 1000;
   const t = mk();
   assert.strictEqual(T.startsOn(t, targets, first), false); // a tempo, non finita
   targets.forEach((x, i) => t.press(x.midi, at(i)));
+  t.tick(at(targets.length - 1) + 1000); // l'ultima nota è stata tenuta
   assert.ok(t.finished);
   assert.strictEqual(T.startsOn(t, targets, first), true);
 }
@@ -628,6 +631,7 @@ const at = (i) => 10000 + targets[i].beat * 1000;
   assert.strictEqual(ts.tick(ts.goMs - 100), false); // le saltate non diventano «mancate» col tempo
   assert.strictEqual(ts.results.slice(0, idx).every((r) => r.status === 'skipped'), true);
   targets.slice(idx).forEach((t, k) => assert.strictEqual(ts.press(t.midi, ts.timeOf(idx + k) + 10).type, 'ok'));
+  ts.tick(ts.timeOf(targets.length - 1) + 1000); // l'ultima nota è stata tenuta
   assert.ok(ts.finished);
   const st = T.summary(ts);
   assert.deepStrictEqual([st.total, st.skipped, st.ok, st.missed], [targets.length - before, before, targets.length - before, 0]);
@@ -816,7 +820,7 @@ const at = (i) => 10000 + targets[i].beat * 1000;
   ];
   const mk3 = (o = {}) => new T.TimedSession(tg, { bpm: 60, startMs: 10000, tolMs: 100, ...o });
   const chord = (s, t = 10000) => { s.press(C3, t); s.press(E3, t + 10); return s.press(G3, t + 20); };
-  assert.strictEqual(T.HOLD_MIN_BEATS, 2);
+  assert.strictEqual(T.HOLD_MIN_BEATS, 1);
   assert.strictEqual(T.HOLD_FRACTION, 0.75);
   {
     // rilasciato subito: preso a tempo ma non tenuto, non vale come corretto
@@ -827,6 +831,7 @@ const at = (i) => 10000 + targets[i].beat * 1000;
     assert.strictEqual(s.results[0].status, 'short');
     assert.strictEqual(s.results[0].offsetMs, 20); // l'attacco resta misurato
     s.press(G4, 14000);
+    s.tick(14750); // anche la semiminima finale va tenuta
     assert.ok(s.finished);
     const m = T.summary(s);
     assert.deepStrictEqual([m.ok, m.short, m.missed, m.total], [1, 1, 0, 2]);
@@ -863,12 +868,26 @@ const at = (i) => 10000 + targets[i].beat * 1000;
     assert.strictEqual(s.release(C3, 12500).type, 'short'); // 2650 ms dopo l'attacco ma prima del 75% dell'istante atteso
   }
   {
-    // la semiminima non ha obbligo di tenuta (sotto HOLD_MIN_BEATS)
+    // la semiminima (1 battito, HOLD_MIN_BEATS) va tenuta il 75%: rilasciata subito diventa short, tenuta 750 ms va bene
     const s = mk3();
     chord(s);
     assert.strictEqual(s.press(G4, 14000).type, 'ok');
-    assert.strictEqual(s.release(G4, 14010), null);
-    assert.strictEqual(s.results[1].status, 'ok');
+    const r = s.release(G4, 14010);
+    assert.deepStrictEqual([r.type, r.index, r.neededMs], ['short', 1, 750]);
+    assert.strictEqual(s.results[1].status, 'short');
+    const s2 = mk3();
+    chord(s2);
+    s2.press(G4, 14000);
+    assert.strictEqual(s2.release(G4, 14750), null);
+    assert.strictEqual(s2.results[1].status, 'ok');
+  }
+  {
+    // la croma (sotto HOLD_MIN_BEATS) non ha obbligo di tenuta
+    const tc = [{ midi: G4, midis: [G4], chord: false, beat: 0, beats: 0.5, part: 'melody' }];
+    const s = new T.TimedSession(tc, { bpm: 60, startMs: 10000, tolMs: 100 });
+    assert.strictEqual(s.press(G4, 10000).type, 'ok');
+    assert.strictEqual(s.release(G4, 10010), null);
+    assert.strictEqual(s.results[0].status, 'ok');
   }
   {
     // una nota rilasciata prima che l'accordo sia completo non conta più per l'accordo

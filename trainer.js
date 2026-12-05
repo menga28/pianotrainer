@@ -174,8 +174,8 @@
   // Finestra entro cui le note di un accordo devono arrivare per contare «insieme» (ms).
   const CHORD_WINDOW_MS = 80;
 
-  // Note lunghe (a tempo): da HOLD_MIN_BEATS battiti in su vanno tenute premute almeno HOLD_FRACTION della loro durata, dall'istante atteso; rilasciate prima non valgono.
-  const HOLD_MIN_BEATS = 2;
+  // Note tenute (a tempo): da HOLD_MIN_BEATS battiti in su (semiminima compresa, croma no) vanno tenute premute almeno HOLD_FRACTION della loro durata, dall'istante atteso; rilasciate prima non valgono.
+  const HOLD_MIN_BEATS = 1;
   const HOLD_FRACTION = 0.75;
 
   // Toglie dalle note già premute di un bersaglio quelle più vecchie della finestra (senza istante non c'è finestra).
