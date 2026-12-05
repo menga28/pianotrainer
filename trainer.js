@@ -434,6 +434,25 @@
     return null;
   }
 
+  // Dopo l'avvio del dispositivo audio outputLatency non è subito quella vera: misurato in Chromium (0 -> 0,24 s a gradini in ~0,4 s dopo il primo currentTime > 0), mentre il codice lo legge una volta sola per fissare gli istanti della conta.
+  // samples = [{t: ms, lat: secondi}] in ordine di tempo. Stabile quando le misure coprono almeno LATENCY_SETTLE_MS e differiscono meno di LATENCY_TOL_MS; se il browser non la espone (lat non finito) non c'è nulla da aspettare.
+  const LATENCY_SETTLE_MS = 250, LATENCY_TOL_MS = 2;
+  function latencySettled(samples) {
+    if (!samples.length) return false;
+    const last = samples[samples.length - 1];
+    if (!Number.isFinite(last.lat)) return true;
+    if (samples[0].t > last.t - LATENCY_SETTLE_MS) return false;
+    const recent = samples.filter((s) => last.t - s.t <= LATENCY_SETTLE_MS).map((s) => s.lat * 1000);
+    return recent.every(Number.isFinite) && Math.max(...recent) - Math.min(...recent) <= LATENCY_TOL_MS;
+  }
+
+  // performance.now() (ms) a cui si sente l'istante whenSec del contesto audio, da ts = audioContext.getOutputTimestamp(): contextTime è ciò che esce ora dalle casse, performanceTime il momento della misura.
+  // Più esatto di currentTime + outputLatency: currentTime avanza a scatti di un buffer (~10 ms) e letto in un momento qualsiasi ritarda in media di mezzo scatto (misurato: 8-12 ms). null se la misura non c'è o non è ancora valida.
+  function audibleMs(whenSec, ts) {
+    if (!ts || !Number.isFinite(ts.contextTime) || !Number.isFinite(ts.performanceTime) || ts.performanceTime <= 0) return null;
+    return ts.performanceTime + (whenSec - ts.contextTime) * 1000;
+  }
+
   // Indice della battuta sotto il punto (x, y) dello SVG, o -1. bars = [{left, right, top, bottom}]; margin allarga in verticale (le note e i nomi stanno fuori dal rigo).
   function barAt(bars, x, y, margin = 0) {
     if (!bars) return -1;
@@ -895,7 +914,7 @@
     return out;
   }
 
-  const api = { DURATIONS, SCORE_CATEGORIES, groupByCategory, noteName, noteNameIt, parseToken, parseExercise, targetsOf, buildTargets, targetsFromSteps, CHORD_TYPES, INVERSIONS_IT, maxInversion, chordAnalyze, chordSymbol, chordMidis, chordInfo, labelOf, focusOf, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, DELETED_MAX, RUN_MAX, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, dayKey, seriesFor, chartFloor, streak, weekStart, weekGoal, startsOn, firstGroup, beatOfBar, countdownAt, countInCue, barAt, beatAt, beatInBar, playheadAt, bridgeAnchors, KEYBOARD_SIZES, keyboardLayout, keyPosition, RESTART_WINDOW_MS, restartKeys, restartAvailable, RestartGesture, outOfRange, keyGuide, sanitizeSettings, stemOwner, beamClips };
+  const api = { DURATIONS, SCORE_CATEGORIES, groupByCategory, noteName, noteNameIt, parseToken, parseExercise, targetsOf, buildTargets, targetsFromSteps, CHORD_TYPES, INVERSIONS_IT, maxInversion, chordAnalyze, chordSymbol, chordMidis, chordInfo, labelOf, focusOf, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, DELETED_MAX, RUN_MAX, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, dayKey, seriesFor, chartFloor, streak, weekStart, weekGoal, startsOn, firstGroup, beatOfBar, countdownAt, countInCue, barAt, beatAt, beatInBar, playheadAt, bridgeAnchors, KEYBOARD_SIZES, keyboardLayout, keyPosition, RESTART_WINDOW_MS, restartKeys, restartAvailable, RestartGesture, outOfRange, keyGuide, sanitizeSettings, stemOwner, beamClips, LATENCY_SETTLE_MS, LATENCY_TOL_MS, latencySettled, audibleMs };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Trainer = api;
 })(typeof window !== 'undefined' ? window : globalThis);

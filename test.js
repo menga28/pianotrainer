@@ -1615,4 +1615,47 @@ const at = (i) => 10000 + targets[i].beat * 1000;
   assert.deepStrictEqual(T.beamClips({ x: 10, width: 60 }, [sp(null, 10), sp(null, 40)]), []);
 }
 
+// --- latenza di uscita dell'audio: da aspettare che si stabilizzi prima di programmare la conta
+{
+  const W = T.LATENCY_SETTLE_MS;
+  const ramp = (lats, step = 25) => lats.map((lat, i) => ({ t: i * step, lat }));
+  assert.strictEqual(T.latencySettled([]), false); // nessuna misura: non si sa
+  assert.strictEqual(T.latencySettled(ramp([0.24])), false); // una misura sola non copre la finestra
+  // costante ma misurata da meno della finestra: non ancora
+  const short = ramp(Array(Math.floor(W / 25)).fill(0.24)); // copre W - 25 ms
+  assert.strictEqual(T.latencySettled(short), false);
+  // costante per tutta la finestra: stabile
+  const steady = ramp(Array(Math.ceil(W / 25) + 1).fill(0.24));
+  assert.strictEqual(T.latencySettled(steady), true);
+  // rampa misurata nel browser (0 -> 0,24 s a gradini di ~40 ms): non è stabile finché sale, anche se un gradino dura quasi la finestra
+  const measured = [0, 0.032, 0.032, 0.064, 0.064, 0.104, 0.104, 0.104, 0.104, 0.184, 0.184, 0.184, 0.24];
+  for (let n = 1; n <= measured.length; n++) assert.strictEqual(T.latencySettled(ramp(measured.slice(0, n), 25)), false, `rampa fino a ${n}`);
+  // dopo la rampa il valore finale che dura per la finestra è stabile
+  assert.strictEqual(T.latencySettled(ramp(measured.concat(Array(Math.ceil(W / 25)).fill(0.24)))), true);
+  // un solo salto dentro la finestra rompe la stabilità; piccole oscillazioni (< 2 ms) no
+  const jump = steady.map((s, i) => (i === steady.length - 1 ? { ...s, lat: 0.3 } : s));
+  assert.strictEqual(T.latencySettled(jump), false);
+  const jitter = steady.map((s, i) => ({ ...s, lat: 0.24 + (i % 2) * 0.001 }));
+  assert.strictEqual(T.latencySettled(jitter), true);
+  // il browser non espone outputLatency (undefined/NaN): niente da aspettare
+  assert.strictEqual(T.latencySettled([{ t: 0, lat: undefined }]), true);
+  assert.strictEqual(T.latencySettled([{ t: 0, lat: NaN }]), true);
+  // una latenza costantemente 0 non è diversa da una costante qualsiasi
+  assert.strictEqual(T.latencySettled(ramp(Array(Math.ceil(W / 25) + 1).fill(0))), true);
+}
+
+// --- da tempo del contesto audio a performance.now() (getOutputTimestamp: contextTime è ciò che si sente ora, performanceTime l'istante di quella misura)
+{
+  const ts = { contextTime: 2.756, performanceTime: 3205.9 };
+  assert.strictEqual(T.audibleMs(2.756, ts), 3205.9); // l'istante che si sente ora
+  assert.ok(Math.abs(T.audibleMs(3.756, ts) - (3205.9 + 1000)) < 1e-9); // un secondo di contesto dopo = 1000 ms dopo
+  assert.ok(Math.abs(T.audibleMs(2.256, ts) - (3205.9 - 500)) < 1e-9);
+  // misura non ancora valida (all'avvio del contesto vale 0 / 0) o mancante: null, il chiamante ripiega su currentTime + outputLatency
+  assert.strictEqual(T.audibleMs(1, { contextTime: 0, performanceTime: 0 }), null);
+  assert.strictEqual(T.audibleMs(1, null), null);
+  assert.strictEqual(T.audibleMs(1, undefined), null);
+  assert.strictEqual(T.audibleMs(1, { contextTime: NaN, performanceTime: 10 }), null);
+  assert.strictEqual(T.audibleMs(1, {}), null);
+}
+
 console.log('tutti i test passati');

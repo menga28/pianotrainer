@@ -444,7 +444,7 @@ let chordSel = { pc: 0, id: 'maj', clef: 'bass', inv: 0 };
 // clef = il rigo attivo, quello che illumina la tastiera (basso = ottava C3, violino = C4); i due righi si disegnano sempre insieme
 const chordBase = (clef = chordSel.clef) => (clef === 'bass' ? 48 : 60), chordInfoSel = (id = chordSel.id, inv = chordSel.inv, clef = chordSel.clef) => T.chordInfo(chordSel.pc, id, chordBase(clef), inv);
 //TODO: sezione «Accordi» di Teoria verificata solo in Chromium headless (1100px e 390px): lo spartito dell'accordo e le note oltre l'estensione scelta vanno guardati su telefono e con la Q49
-let ex, measures, bassMeasures, targets = [], totalBeats = 0, osmdEls = [], osmdPainted = [], loadSeq = 0, session = null, mode = 'wait', running = false, countIn = null, startSeq = 0, blockedStart = false, runEvents = [], runLog = [], runT0 = 0, runOutLat = null, collectLog = false;
+let ex, measures, bassMeasures, targets = [], totalBeats = 0, osmdEls = [], osmdPainted = [], loadSeq = 0, session = null, mode = 'wait', running = false, countIn = null, startSeq = 0, blockedStart = false, audioStable = false, runEvents = [], runLog = [], runT0 = 0, runOutLat = null, collectLog = false;
 let audio = null, midiAccess = null, flash = null;
 let clickBus = null, clickOscs = [];
 let anchors = [], staveYs = [], playEl = null, beatEls = [], lastBeatKey = '';
@@ -913,7 +913,7 @@ function renderScore() {
   updateGuide(performance.now());
 }
 
-//TODO: sincronia tra cursore/pallini e click udibile non misurata su audio/schermo veri (si basa su startMs, che include outputLatency e Calibrazione): se sfasata, regolare con «Calibrazione»
+//TODO: sincronia misurata solo sugli istanti programmati in Chromium headless (scarto dal click < 3 ms, vedi docs/claude/sincronia-audio.md), non con lo schermo e le casse vere: restano ignorati il ritardo del display e il vero ritardo di uscita dell'audio; cursore, pallini e «Via!» seguono startMs, quindi con Calibrazione ≠ 0 si spostano di quei ms rispetto al click (da decidere se debbano seguire il click e muovere solo la valutazione)
 // Cursore e pallini dei battiti: solo a tempo e con la prova in corso; il cursore arriva sulla nota nell'istante in cui va suonata.
 function placePlayhead(now) {
   if (!playEl) return;
@@ -1011,7 +1011,10 @@ function log(msg) {
 
 // ---------- Audio (metronomo e suono)
 function ensureAudio() {
-  if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+  if (!audio) {
+    audio = new (window.AudioContext || window.webkitAudioContext)();
+    audio.onstatechange = () => { if (audio.state !== 'running') audioStable = false; };
+  }
   if (audio.state === 'suspended') audio.resume().catch((e) => console.warn('[AUDIO] resume rifiutato', e.message));
   return audio;
 }
@@ -1024,6 +1027,21 @@ async function audioReady(timeoutMs) {
   await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, timeoutMs))]);
   console.log(`[TIMING] audio pronto ${Math.round(performance.now() - t0)} ms (stato ${ctx.state})`);
   return ctx.state === 'running' ? ctx : null;
+}
+// Dopo l'avvio del dispositivo outputLatency parte da 0 e sale (misurato in Chromium: 0 -> 240 ms in ~0,4 s): se `start` la legge prima, gli istanti della conta sono fissati con una latenza troppo bassa e «Via!», pallini e cursore anticipano il click di quasi la latenza intera (misurato: 232 ms alla prima prova). Qui si aspetta che il clock giri e la latenza smetta di salire (`T.latencySettled`); le prove successive, con il contesto già stabile, non aspettano.
+//TODO: tempi e latenza stabile misurati solo con il dispositivo audio di Chromium headless; con altre uscite (Bluetooth, USB, Safari, Firefox) la rampa può essere diversa o assente: da provare con la pianola e le casse vere
+async function audioSettled(ctx, maxMs = 2500) {
+  if (audioStable) return;
+  const t0 = performance.now(), samples = [];
+  let ok = false;
+  while (performance.now() - t0 < maxMs) {
+    if (ctx.state !== 'running') break;
+    if (ctx.currentTime > 0) samples.push({ t: performance.now(), lat: ctx.outputLatency });
+    if (T.latencySettled(samples)) { ok = true; break; }
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  if (ctx.state === 'running') audioStable = true;
+  console.log(`[TIMING] latenza audio stabile ${Math.round(performance.now() - t0)} ms (outputLatency ${ctx.outputLatency}${ok ? '' : ', non stabile: procedo comunque'})`);
 }
 function tone(freq, when, dur, gain, type, dest) {
   const o = audio.createOscillator(), g = audio.createGain();
@@ -1082,6 +1100,8 @@ async function start() {
       log(`Audio non attivo (stato ${audio.state}, gesto sulla pagina: ${gesto ? 'sì' : 'no'})`);
       return;
     }
+    await audioSettled(ctx);
+    if (seq !== startSeq) return;
   }
   if (mode === 'wait') {
     session = new T.WaitSession(targets, { fromBeat });
@@ -1103,7 +1123,10 @@ async function start() {
       const accent = T.beatInBar(fromBeat + k - countBeats, ex.beatsPerBar) === 0;
       clickOscs.push(tone(accent ? 1500 : 1000, when, 0.04, 0.3, 'square', clickBus));
     }
-    const firstClickMs = p0 + lead * 1000 + outLat + Number($('calib').value);
+    // Istante (performance.now) in cui si sente il primo click: dalla misura di getOutputTimestamp, o (se manca) da currentTime letto in p0 più la latenza dichiarata.
+    const heard = T.audibleMs(a0, ctx.getOutputTimestamp ? ctx.getOutputTimestamp() : null);
+    const firstClickMs = (heard !== null ? heard : p0 + lead * 1000 + outLat) + Number($('calib').value);
+    log(`Primo click udibile tra ${Math.round(firstClickMs - Number($('calib').value) - performance.now())} ms (${heard !== null ? 'getOutputTimestamp' : 'currentTime + latenza'})`);
     countIn = { firstClickMs, beatMs, countBeats };
     session = new T.TimedSession(targets, { bpm, startMs: firstClickMs + countBeats * beatMs - fromBeat * beatMs, tolMs, fromBeat });
     setStatus(`Conta… al «Via!» suona ${startLabel()}`);
