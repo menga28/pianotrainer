@@ -51,6 +51,35 @@
   button:disabled { opacity: .35; cursor: default; }
   button.stop { background: #fff; color: var(--text); border-color: var(--line); }
 
+  /* Impostazioni: riga principale + due pannelli (Valutazione, Suono e aiuti); interruttori come righe «testo a sinistra, interruttore a destra» */
+  .settings { display: grid; gap: 14px; }
+  .setmain { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px 20px; align-items: start; }
+  .setpanels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .panel { background: #f8f9fb; border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .panel > h3 { margin: 0; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .panel .field > .lab { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .panel .valpill { font-size: .85rem; font-weight: 700; color: var(--text); text-transform: none; letter-spacing: 0; font-variant-numeric: tabular-nums; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 1px 10px; }
+  .srows { display: flex; flex-direction: column; }
+  .srow { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; cursor: pointer; border-top: 1px solid var(--line); min-height: 44px; }
+  .srows .srow:first-child { border-top: 0; padding-top: 0; }
+  .srows .srow:last-child { padding-bottom: 0; }
+  .srow .stxt { display: flex; flex-direction: column; gap: 2px; font-size: .95rem; font-weight: 600; color: var(--text); text-transform: none; letter-spacing: 0; }
+  .srow .stxt small { font-size: .8rem; font-weight: 400; color: var(--muted); line-height: 1.35; }
+  .srow input { order: 2; }
+  .panel .field select { background-color: #fff; }
+
+  /* Barra dei controlli: azioni a sinistra, fascia di opzioni raggruppate sotto */
+  .ctrlmain { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
+  .ctrlmain #go { min-width: 150px; font-size: 1.05rem; display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+  .ctrlmain #go::before { content: ""; width: 0; height: 0; border-left: 11px solid currentColor; border-top: 7px solid transparent; border-bottom: 7px solid transparent; }
+  .ctrlbar { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  .ctrlgroup { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 6px 16px; min-width: 0; background: #f8f9fb; border: 1px solid var(--line); border-radius: 14px; }
+  .ctrlgroup .gl { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .ctrlbar .mini { gap: 8px; }
+  .ctrlbar .mini input[type=number] { width: 68px; text-align: center; padding-left: 8px; padding-right: 8px; }
+  .ctrlbar .mini.switch { gap: 10px; }
+  .ctrlbar .unit { font-weight: 500; }
+  .hintline { line-height: 1.5; color: var(--muted); }
   .statusrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
   #status { font-size: 1.25rem; font-weight: 600; letter-spacing: -.01em; min-height: 1.5em; }
   #beats { display: flex; gap: 10px; }
@@ -81,7 +110,6 @@
   .chartleg .sw { display: inline-block; width: 12px; height: 12px; border: 1px solid #d1d5db; vertical-align: -1px; margin-right: 4px; }
   .chartleg { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: .85rem; color: var(--muted); margin-top: 6px; }
   #result .rec, #lastresult .rec { flex-basis: 100%; font-size: .95rem; font-weight: 600; }
-  .quick { margin-top: 14px; gap: 10px 18px; }
   .mini { display: flex; align-items: center; gap: 8px; font-size: .9rem; font-weight: 600; color: var(--muted); }
   .mini input[type=number] { width: 76px; }
   .hintline { display: block; margin-top: 10px; }
@@ -351,6 +379,15 @@
     dl.inforows { grid-template-columns: minmax(0, 1fr); gap: 0; }
     dl.inforows dd { margin-bottom: 10px; }
     .tabs button { flex: 1; padding: 0 12px; }
+    .setmain, .setpanels { grid-template-columns: minmax(0, 1fr); }
+    .ctrlmain button { flex: 1 1 0; padding: 0 12px; min-width: 0; }
+    .ctrlmain #go { flex: 1 1 100%; }
+    .ctrlgroup { flex: 1 1 100%; padding: 10px 14px; gap: 2px 14px; }
+    .ctrlgroup .gl { flex-basis: 100%; }
+    .ctrlgroup .mini { flex: 1 1 100%; justify-content: space-between; }
+    .ctrlgroup .mini.switch input { order: 2; }
+    .ctrlgroup .mini input[type=number] { margin-left: auto; }
+    .ctrlgroup .mini .unit { min-width: 3.8em; }
     #status { font-size: 1.1rem; }
     .beat { width: 40px; height: 40px; }
   }
@@ -401,50 +438,64 @@
 <div id="tab-pratica" role="tabpanel">
 <details class="card sec" open>
 <summary><h2>Impostazioni</h2></summary>
-  <div class="grid">
-    <label class="field">Spartito <select id="exercise"></select>
-      <span class="hint" id="importhint" hidden></span>
-      <span class="hint" id="scoremsg" role="status"></span>
-    </label>
-    <div class="field" id="scoreown" hidden>
-      <span>Spartito importato</span>
-      <span class="inline">
-        <button type="button" id="scoredel" class="stop">Elimina</button>
-        <button type="button" id="scoresure" class="rowbtn sure" hidden>Sì, elimina</button>
-        <button type="button" id="scoreno" class="rowbtn" hidden>Annulla</button>
-      </span>
+  <div class="settings">
+    <div class="setmain">
+      <label class="field">Spartito <select id="exercise"></select>
+        <span class="hint" id="importhint" hidden></span>
+        <span class="hint" id="scoremsg" role="status"></span>
+      </label>
+      <label class="field">Modalità
+        <select id="mode">
+          <option value="wait">Aspetta la nota giusta</option>
+          <option value="timed">A tempo (metronomo)</option>
+        </select>
+      </label>
+      <label class="field">BPM <input id="bpm" type="number" min="40" max="160" value="60"></label>
+      <div class="field" id="scoreown" hidden>
+        <span>Spartito importato</span>
+        <span class="inline">
+          <button type="button" id="scoredel" class="stop">Elimina</button>
+          <button type="button" id="scoresure" class="rowbtn sure" hidden>Sì, elimina</button>
+          <button type="button" id="scoreno" class="rowbtn" hidden>Annulla</button>
+        </span>
+      </div>
     </div>
-    <label class="field">Modalità
-      <select id="mode">
-        <option value="wait">Aspetta la nota giusta</option>
-        <option value="timed">A tempo (metronomo)</option>
-      </select>
-    </label>
-    <label class="field">BPM <input id="bpm" type="number" min="40" max="160" value="60"></label>
-    <label class="field">Tolleranza
-      <span class="inline"><input id="tol" type="range" min="30" max="250" value="100"> <span id="tolv">100</span>&nbsp;ms</span>
-    </label>
-    <label class="field">Calibrazione (ms) <input id="calib" type="number" value="0" step="5">
-      <span class="hint">Se risulti sempre in ritardo o in anticipo con note giuste.</span>
-    </label>
-    <label class="field">Il sito suona (a tempo)
-      <select id="plays">
-        <option value="none">Niente</option>
-        <option value="all">Tutto lo spartito</option>
-        <option value="right">Solo la mano destra</option>
-        <option value="left">Solo la mano sinistra</option>
-      </select>
-      <span class="hint">Durante la prova a tempo senti le note scritte, per sincronizzarti. Con «Ascolta» suona sempre tutto.</span>
-    </label>
-    <label class="field switch"><input id="metro" type="checkbox" checked autocomplete="off">
-      <span>Metronomo<br><small>Il click della modalità a tempo: lo puoi spegnere e riaccendere anche mentre suoni.</small></span>
-    </label>
-    <label class="field switch"><input id="sound" type="checkbox" autocomplete="off">
-      <span>Suono nel browser<br><small>Spunta solo se la pianola non suona già via fluidsynth.</small></span>
-    </label>
-    <label class="field switch"><input id="guide" type="checkbox" checked autocomplete="off">
-      <span>Guida sulla tastiera<br><small>Sotto lo spartito mostra il tasto da premere e il successivo.</small></span>
-    </label>
+    <div class="setpanels">
+      <div class="panel">
+        <h3>Prova a tempo</h3>
+        <label class="field"><span class="lab">Tolleranza <span class="valpill"><span id="tolv">100</span>&nbsp;ms</span></span>
+          <input id="tol" type="range" min="30" max="250" value="100">
+        </label>
+        <label class="field">Calibrazione (ms) <input id="calib" type="number" value="0" step="5">
+          <span class="hint">Se risulti sempre in ritardo o in anticipo con note giuste.</span>
+        </label>
+        <div class="srows">
+          <label class="srow switch"><input id="metro" type="checkbox" role="switch" checked autocomplete="off">
+            <span class="stxt">Metronomo<small>Il click della modalità a tempo: lo puoi spegnere e riaccendere anche mentre suoni.</small></span>
+          </label>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>Suono e aiuti</h3>
+        <label class="field">Il sito suona (a tempo)
+          <select id="plays">
+            <option value="none">Niente</option>
+            <option value="all">Tutto lo spartito</option>
+            <option value="right">Solo la mano destra</option>
+            <option value="left">Solo la mano sinistra</option>
+          </select>
+          <span class="hint">Durante la prova a tempo senti le note scritte, per sincronizzarti. Con «Ascolta» suona sempre tutto.</span>
+        </label>
+        <div class="srows">
+          <label class="srow switch"><input id="sound" type="checkbox" role="switch" autocomplete="off">
+            <span class="stxt">Suono nel browser<small>Spunta solo se la pianola non suona già via fluidsynth.</small></span>
+          </label>
+          <label class="srow switch"><input id="guide" type="checkbox" role="switch" checked autocomplete="off">
+            <span class="stxt">Guida sulla tastiera<small>Sotto lo spartito mostra il tasto da premere e il successivo.</small></span>
+          </label>
+        </div>
+      </div>
+    </div>
   </div>
 </details>
 
@@ -456,16 +507,25 @@
   </div>
   <div id="result" hidden role="status" aria-live="polite"></div>
   <div id="laps" hidden role="status" aria-live="polite"></div>
-  <div class="actions quick">
+  <div class="ctrlmain">
     <button id="go">Inizia</button>
     <button id="stop" class="stop" disabled>Ferma</button>
     <button id="listen" class="stop" title="Il sito suona lo spartito (con la conta), senza valutarti: puoi suonarci sopra">Ascolta</button>
-    <label class="mini">Dalla battuta <input id="from" type="number" min="1" value="1" inputmode="numeric"></label>
-    <label class="mini">Alla battuta <input id="to" type="number" min="1" value="1" inputmode="numeric"></label>
-    <label class="mini switch" id="rangebox" title="Spento: si suona tutto il brano. Riacceso: tornano le battute scelte."><input id="rangeon" type="checkbox" role="switch" autocomplete="off" disabled><span>Selezione</span></label>
-    <label class="mini switch"><input id="loop" type="checkbox" role="switch" autocomplete="off"><span>Ripeti</span></label>
-    <label class="mini" id="gapbox" hidden>Respiro <input id="loopgap" type="number" min="0" max="4" value="1" inputmode="numeric"> battiti</label>
-    <label class="mini">Conta <input id="countn" type="number" min="1" max="8" value="4" inputmode="numeric"> battiti</label>
+  </div>
+  <div class="ctrlbar">
+    <div class="ctrlgroup">
+      <span class="gl">Battute</span>
+      <label class="mini">Dalla battuta <input id="from" type="number" min="1" value="1" inputmode="numeric"></label>
+      <label class="mini">Alla battuta <input id="to" type="number" min="1" value="1" inputmode="numeric"></label>
+      <label class="mini switch" id="rangebox" title="Spento: si suona tutto il brano. Riacceso: tornano le battute scelte."><input id="rangeon" type="checkbox" role="switch" autocomplete="off" disabled><span>Selezione</span></label>
+    </div>
+    <div class="ctrlgroup">
+      <span class="gl">Ripeti e conta</span>
+      <label class="mini switch"><input id="loop" type="checkbox" role="switch" autocomplete="off"><span>Ripeti</span></label>
+      <label class="mini" id="gapbox" hidden>Respiro <input id="loopgap" type="number" min="0" max="4" value="1" inputmode="numeric"> <span class="unit">battiti</span></label>
+      <label class="mini">Conta <input id="countn" type="number" min="1" max="8" value="4" inputmode="numeric"> <span class="unit">battiti</span></label>
+    </div>
+  </div>
   </div>
   <small class="hintline">Tocca una battuta nello spartito per ripartire da lì, o trascina su più battute per sceglierne un intervallo («Ripeti» lo suona in ciclo, i giri non entrano nei record). Tasti: R = ricomincia, Esc = ferma. Dalla pianola, anche a metà brano: primo e ultimo tasto premuti insieme = ricomincia. A tempo la conta scende 4, 3, 2, 1: al «Via!» suoni la prima nota.</small>
 </section>
@@ -878,7 +938,6 @@ const SPARTITI = [
   { name: 'Greensleeves', category: 'Intermedio', xml: 'spartiti/greensleeves.musicxml', timeSig: '6/8', beatsPerBar: 3, bpm: 80 },
   { name: 'Minuetto in Sol (Petzold, prima parte)', category: 'Intermedio', xml: 'spartiti/minuetto-in-sol.musicxml', timeSig: '3/4', beatsPerBar: 3, bpm: 80 },
   { name: 'Per Elisa (tema, in 3/4)', category: 'Intermedio', xml: 'spartiti/fur-elise-tema.musicxml', timeSig: '3/4', beatsPerBar: 3, bpm: 60 },
-  //TODO: nel Minuetto e nella Gymnopédie la sigla dell'accordo di sinistra (G, Bm) cade tra i righi e a volte copre il nome di una nota della melodia sullo stesso battito: da sistemare in osmdBoxes/etichette
   { name: 'Gymnopédie n. 1 (tema)', category: 'Avanzato', xml: 'spartiti/gymnopedie-1-tema.musicxml', timeSig: '3/4', beatsPerBar: 3, bpm: 60 },
   { name: 'Preludio in Do BWV 846 (battute 1-8)', category: 'Avanzato', xml: 'spartiti/preludio-bwv846.musicxml', timeSig: '4/4', beatsPerBar: 4, bpm: 50 },
   { name: 'Invenzione n. 1 BWV 772 (battute 1-8)', category: 'Avanzato', xml: 'spartiti/invenzione-1-bwv772.musicxml', timeSig: '4/4', beatsPerBar: 4, bpm: 50 },
@@ -986,7 +1045,7 @@ async function loadOsmd(entry, seq) {
   const osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay(box, { autoResize: false, drawTitle: false, drawPartNames: false, autoBeam: true, followCursor: false, drawMeasureNumbers: false });
   await osmd.load(xml);
   if (seq !== loadSeq) return null;
-  osmd.EngravingRules.MinimumStaffLineDistance = 7.5;
+  osmd.EngravingRules.MinimumStaffLineDistance = 12; // tra i righi stanno i due nomi sotto la melodia e la sigla sopra l'accordo di sinistra: con meno spazio si coprono
   osmd.EngravingRules.NewSystemAtXMLNewSystemAttribute = true;
   osmd.EngravingRules.StretchLastSystemLine = true;
   osmd.render();
