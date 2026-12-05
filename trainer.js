@@ -571,7 +571,7 @@
   const cleanRecord = (r) => (r && typeof r === 'object' && okPercent(r.percent) && okStars(r.stars) && okAt(r.at) ? { percent: r.percent, stars: r.stars, bpm: cleanBpm(r.bpm), at: r.at } : null);
   const cleanRun = (h) => (h && typeof h === 'object' && typeof h.score === 'string' && h.score && h.score.length <= 200 && okMode(h.mode) && cleanRecord(h) ? { score: h.score, mode: h.mode, ...cleanRecord(h) } : null);
 
-  // Dettaglio di ogni prova (archivio a parte dai progressi: IndexedDB nel browser, data/runs/<id>.json sul server): come è andata ogni nota, ogni tasto premuto/rilasciato, le impostazioni e le righe del registro.
+  // Dettaglio di ogni prova (archivio a parte dai progressi: IndexedDB nel browser, tabella runs del DB SQLite sul server): come è andata ogni nota, ogni tasto premuto/rilasciato, le impostazioni e le righe del registro.
   // { score, mode, percent, stars, bpm, at, fromBeat, beatsPerBar, settings, notes: [{ i, beat, midis, status, offsetMs, wrong }], events: [{ t, kind, midi, src, type, index?, offsetMs? }], log: [riga] }
   // t degli eventi in ms: a tempo dal «Via!» (negativo durante la conta), in «aspetta» dalla partenza. Le note non valide invalidano tutta la prova; eventi, impostazioni e righe di registro rotti si scartano uno a uno.
   const RUN_MAX = { notes: 500, events: 2000, log: 300, line: 200 };
@@ -615,7 +615,7 @@
     return { ...run, fromBeat: l.fromBeat, beatsPerBar: l.beatsPerBar, settings: cleanSettings(l.settings), notes, events, log };
   }
 
-  // Identificativo di una prova: millisecondi della data, modalità e un hash (FNV-1a) del nome dello spartito. Con la stessa lunghezza si ordina per data anche come testo; è il nome del file sul server (data/runs/<id>.json).
+  // Identificativo di una prova: millisecondi della data, modalità e un hash (FNV-1a) del nome dello spartito. Con la stessa lunghezza si ordina per data anche come testo; è la chiave della prova nell'archivio del browser e nel DB del server.
   const RUN_ID_RE = /^\d{10,14}-(wait|timed)-[0-9a-f]{8}$/;
   const isRunId = (v) => typeof v === 'string' && RUN_ID_RE.test(v);
   function runId(run) {
