@@ -1,29 +1,60 @@
 # Esegui con: python3 test_server.py
+import hashlib
 import json
 import os
+import sqlite3
 import tempfile
 import threading
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import server
 
 server.Handler.log_message = lambda *args: None
 
+RID = '1796377200000-timed-0a1b2c3d'
 
-class ServerTest(unittest.TestCase):
+
+def rid_at(n, mode='timed', h='0a1b2c3d'):
+    """Id valido e ordinato per n (millisecondi)."""
+    return '%013d-%s-%s' % (1796377200000 + n, mode, h)
+
+
+class Base(unittest.TestCase):
+    """Un server su una cartella temporanea: self.data = progress.json (il file della vecchia versione, ora solo da importare), il DB gli sta accanto."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.data = os.path.join(self.tmp.name, 'sub', 'progress.json')
-        self.httpd = server.make_server('127.0.0.1', 0, self.data)
+        self.dir = os.path.join(self.tmp.name, 'sub')
+        self.data = os.path.join(self.dir, 'progress.json')
+        self.db = os.path.join(self.dir, 'pianotrainer.db')
+        self.warnings, self.infos = [], []
+        self._warn, self._info = server.warn, server.info
+        server.warn, server.info = self.warnings.append, self.infos.append
+        self.httpd = None
+        self.start()
+
+    def tearDown(self):
+        self.stop()
+        server.warn, server.info = self._warn, self._info
+        self.tmp.cleanup()
+
+    def start(self, data=None):
+        self.httpd = server.make_server('127.0.0.1', 0, data or self.data)
         self.base = 'http://127.0.0.1:%d' % self.httpd.server_address[1]
         threading.Thread(target=self.httpd.serve_forever, kwargs={'poll_interval': 0.01}, daemon=True).start()
 
-    def tearDown(self):
-        self.httpd.shutdown()
-        self.httpd.server_close()
-        self.tmp.cleanup()
+    def stop(self):
+        if self.httpd:
+            self.httpd.shutdown()
+            self.httpd.server_close()
+            self.httpd = None
+
+    def restart(self, data=None):
+        self.stop()
+        self.start(data)
 
     def req(self, method, path, body=None, headers=None):
         r = urllib.request.Request(self.base + path, data=body, method=method, headers=headers or {})
@@ -41,6 +72,33 @@ class ServerTest(unittest.TestCase):
             h['If-Match'] = etag
         return self.req('PUT', '/api/progress', body, h)
 
+    def put_run(self, rid, obj=None, raw=None):
+        body = raw if raw is not None else json.dumps(obj).encode()
+        return self.req('PUT', '/api/runs/' + rid, body, {'Content-Type': 'application/json'})
+
+    def post(self, path, obj=None, raw=None):
+        body = raw if raw is not None else json.dumps(obj).encode()
+        return self.req('POST', path, body, {'Content-Type': 'application/json'})
+
+    def getj(self, path):
+        st, body, _ = self.req('GET', path)
+        return st, json.loads(body)
+
+    def run_obj(self, i, score='S', mode='timed', **extra):
+        o = {'score': score, 'mode': mode, 'percent': 50 + i % 50, 'stars': i % 4, 'bpm': 60 if mode == 'timed' else None, 'at': '2026-12-0%dT10:00:00.000Z' % (1 + i % 9),
+             'fromBeat': 0, 'beatsPerBar': 2, 'notes': [{'i': 0}], 'events': [], 'log': []}
+        o.update(extra)
+        return o
+
+    def sql(self, query, args=()):
+        con = sqlite3.connect(self.db)
+        try:
+            return con.execute(query, args).fetchall()
+        finally:
+            con.close()
+
+
+class ServerTest(Base):
     def test_primo_get_vuoto(self):
         st, body, h = self.req('GET', '/api/progress')
         self.assertEqual(st, 200)
@@ -56,12 +114,13 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(json.loads(body), {'version': 1, 'records': {}, 'history': []})
         self.assertEqual(h3['ETag'], h2['ETag'])
         self.assertNotEqual(h3['ETag'], h['ETag'])
-        self.assertTrue(os.path.exists(self.data))
+        self.assertTrue(os.path.exists(self.db))
+        self.assertFalse(os.path.exists(self.data), 'i progressi vanno nel DB: il vecchio JSON non si riscrive')
 
     def test_put_senza_if_match_rifiutato(self):
         st, _, _ = self.put({'a': 1}, None)
         self.assertEqual(st, 428)
-        self.assertFalse(os.path.exists(self.data))
+        self.assertEqual(self.getj('/api/progress')[1], {})
 
     def test_put_con_etag_vecchio_rifiutato_e_dati_intatti(self):
         _, _, h0 = self.req('GET', '/api/progress')
@@ -76,22 +135,22 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.put(None, h['ETag'], raw=b'non json')[0], 400)
         self.assertEqual(self.put(None, h['ETag'], raw=b'[1,2]')[0], 400)
         self.assertEqual(self.put(None, h['ETag'], raw=b'')[0], 400)
-        self.assertFalse(os.path.exists(self.data))
+        self.assertEqual(self.getj('/api/progress')[1], {})
 
     def test_put_troppo_grande(self):
         _, _, h = self.req('GET', '/api/progress')
         big = json.dumps({'x': 'a' * (server.MAX_BYTES + 1)}).encode()
         self.assertEqual(self.put(None, h['ETag'], raw=big)[0], 413)
-        self.assertFalse(os.path.exists(self.data))
+        self.assertEqual(self.getj('/api/progress')[1], {})
 
-    def test_file_corrotto_non_blocca(self):
-        os.makedirs(os.path.dirname(self.data))
-        with open(self.data, 'w') as f:
-            f.write('{rotto')
-        st, body, h = self.req('GET', '/api/progress')
+    def test_progressi_restano_dopo_il_riavvio(self):
+        _, _, h = self.req('GET', '/api/progress')
+        raw = b'{"version": 1,  "records": {}}'
+        st, _, h2 = self.put(None, h['ETag'], raw=raw)
         self.assertEqual(st, 200)
-        self.assertEqual(json.loads(body), {})
-        self.assertEqual(self.put({'v': 1}, h['ETag'])[0], 200)
+        self.restart()
+        st, body, h3 = self.req('GET', '/api/progress')
+        self.assertEqual((body, h3['ETag']), (raw, h2['ETag']))
 
     def test_file_statici(self):
         st, body, _ = self.req('GET', '/index.html')
@@ -100,7 +159,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.req('GET', '/trainer.js')[0], 200)
 
     def test_file_riservati_non_serviti(self):
-        for path in ['/server.py', '/test_server.py', '/.git/config', '/data/progress.json', '/%2egit/config', '/spartiti/../server.py']:
+        for path in ['/server.py', '/test_server.py', '/.git/config', '/data/progress.json', '/data/pianotrainer.db', '/%2egit/config', '/spartiti/../server.py', '/pianotrainer.db', '/pianotrainer.db-wal']:
             self.assertEqual(self.req('GET', path)[0], 404, path)
 
     def test_altri_metodi_su_api(self):
@@ -108,13 +167,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.req('DELETE', '/api/progress')[0], 405)
         self.assertEqual(self.req('GET', '/api/altro')[0], 404)
 
-    # ---- /api/runs: una prova = un file immutabile (data/runs/<id>.json), il server non ne conosce il formato
-    RID = '1796377200000-timed-0a1b2c3d'
-
-    def put_run(self, rid, obj=None, raw=None):
-        body = raw if raw is not None else json.dumps(obj).encode()
-        return self.req('PUT', '/api/runs/' + rid, body, {'Content-Type': 'application/json'})
-
+    # ---- /api/runs: una prova = una riga immutabile, il dettaglio è un oggetto JSON che il server non interpreta (legge solo qualche campo del riepilogo)
     def test_prove_elenco_vuoto(self):
         st, body, h = self.req('GET', '/api/runs')
         self.assertEqual(st, 200)
@@ -122,91 +175,534 @@ class ServerTest(unittest.TestCase):
         self.assertIn('no-store', h['Cache-Control'])
 
     def test_prova_crea_legge_e_non_si_sovrascrive(self):
-        st, _, _ = self.put_run(self.RID, {'score': 'A', 'n': 1})
+        raw = b'{"score":  "A", "n": 1}'
+        st, _, _ = self.put_run(RID, raw=raw)
         self.assertEqual(st, 201)
-        self.assertEqual(json.loads(self.req('GET', '/api/runs/' + self.RID)[1]), {'score': 'A', 'n': 1})
-        self.assertEqual(json.loads(self.req('GET', '/api/runs')[1]), {'ids': [self.RID], 'deleted': []})
-        self.assertTrue(os.path.exists(os.path.join(os.path.dirname(self.data), 'runs', self.RID + '.json')))
-        st, _, _ = self.put_run(self.RID, {'score': 'A', 'n': 2})
+        self.assertEqual(self.req('GET', '/api/runs/' + RID)[1], raw, 'il dettaglio torna com\'è stato inviato')
+        self.assertEqual(json.loads(self.req('GET', '/api/runs')[1]), {'ids': [RID], 'deleted': []})
+        st, _, _ = self.put_run(RID, {'score': 'A', 'n': 2})
         self.assertEqual(st, 200)
-        self.assertEqual(json.loads(self.req('GET', '/api/runs/' + self.RID)[1]), {'score': 'A', 'n': 1})
+        self.assertEqual(self.req('GET', '/api/runs/' + RID)[1], raw)
 
-    def test_prove_elenco_ordinato_e_senza_file_estranei(self):
-        ids = ['1796377300000-wait-ffffffff', self.RID, '1796377100000-timed-00000000']
+    def test_prove_nel_db_e_nessun_file_per_prova(self):
+        self.put_run(RID, {'a': 1})
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM runs'), [(1,)])
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'runs')))
+
+    def test_prove_elenco_ordinato(self):
+        ids = [rid_at(300, 'wait', 'ffffffff'), RID, rid_at(-100, 'timed', '00000000')]
         for i in ids:
             self.assertEqual(self.put_run(i, {'i': i})[0], 201)
-        d = os.path.join(os.path.dirname(self.data), 'runs')
-        for stray in ('note.txt', '.run-x.tmp', 'ABC.json', '1796-timed-xx.json'):
-            open(os.path.join(d, stray), 'w').write('{}')
         self.assertEqual(json.loads(self.req('GET', '/api/runs')[1])['ids'], sorted(ids))
+
+    def test_prove_restano_dopo_il_riavvio_comprese_le_cancellate(self):
+        other = rid_at(5)
+        self.put_run(RID, {'a': 1})
+        self.put_run(other, {'a': 2})
+        self.req('DELETE', '/api/runs/' + other)
+        self.restart()
+        self.assertEqual(self.getj('/api/runs')[1], {'ids': [RID], 'deleted': [other]})
+        self.assertEqual(self.put_run(other, {'a': 2})[0], 410)
 
     def test_prova_id_non_valido_e_inesistente(self):
         for bad in ('..', '..%2f..%2fprogress', 'abc', 'x' * 80, '1796377200000-altro-0a1b2c3d', '1796377200000-timed-0A1B2C3D', '1796377200000-timed-0a1b2c3d.json'):
             self.assertEqual(self.put_run(bad, {'a': 1})[0], 400, bad)
             self.assertEqual(self.req('GET', '/api/runs/' + bad)[0], 400, bad)
-        self.assertEqual(self.req('GET', '/api/runs/' + self.RID)[0], 404)
-        self.assertFalse(os.path.exists(os.path.join(os.path.dirname(self.data), 'runs', 'abc.json')))
+        self.assertEqual(self.req('GET', '/api/runs/' + RID)[0], 404)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM runs'), [(0,)])
 
     def test_prova_corpo_non_valido_o_troppo_grande(self):
-        self.assertEqual(self.put_run(self.RID, raw=b'non json')[0], 400)
-        self.assertEqual(self.put_run(self.RID, raw=b'[1,2]')[0], 400)
+        self.assertEqual(self.put_run(RID, raw=b'non json')[0], 400)
+        self.assertEqual(self.put_run(RID, raw=b'[1,2]')[0], 400)
         big = json.dumps({'x': 'a' * (server.MAX_RUN_BYTES + 1)}).encode()
-        self.assertEqual(self.put_run(self.RID, raw=big)[0], 413)
+        self.assertEqual(self.put_run(RID, raw=big)[0], 413)
         self.assertEqual(json.loads(self.req('GET', '/api/runs')[1]), {'ids': [], 'deleted': []})
 
-    def test_prove_non_toccano_i_progressi_e_i_file_dati_non_si_servono(self):
-        self.put_run(self.RID, {'a': 1})
+    def test_prove_non_toccano_i_progressi_e_i_dati_non_si_servono(self):
+        self.put_run(RID, {'a': 1})
         self.assertEqual(json.loads(self.req('GET', '/api/progress')[1]), {})
-        self.assertEqual(self.req('GET', '/data/runs/' + self.RID + '.json')[0], 404)
-
-    def runs_dir(self):
-        return os.path.join(os.path.dirname(self.data), 'runs')
+        self.assertEqual(self.req('GET', '/data/runs/' + RID + '.json')[0], 404)
 
     def test_prova_cancellata_sparisce_e_lascia_la_lapide(self):
-        self.put_run(self.RID, {'a': 1})
-        st, _, h = self.req('DELETE', '/api/runs/' + self.RID)
+        self.put_run(RID, {'a': 1})
+        st, _, h = self.req('DELETE', '/api/runs/' + RID)
         self.assertEqual(st, 200)
         self.assertIn('no-store', h['Cache-Control'])
-        self.assertEqual(self.req('GET', '/api/runs/' + self.RID)[0], 404)
-        self.assertEqual(json.loads(self.req('GET', '/api/runs')[1]), {'ids': [], 'deleted': [self.RID]})
-        self.assertFalse(os.path.exists(os.path.join(self.runs_dir(), self.RID + '.json')))
+        self.assertEqual(self.req('GET', '/api/runs/' + RID)[0], 404)
+        self.assertEqual(json.loads(self.req('GET', '/api/runs')[1]), {'ids': [], 'deleted': [RID]})
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM runs'), [(0,)])
+        self.assertEqual(self.sql('SELECT id FROM deleted'), [(RID,)])
 
     def test_prova_cancellata_non_si_puo_ricreare(self):
-        self.put_run(self.RID, {'a': 1})
-        self.req('DELETE', '/api/runs/' + self.RID)
-        st, _, _ = self.put_run(self.RID, {'a': 1})
-        self.assertEqual(st, 410)
-        self.assertEqual(json.loads(self.req('GET', '/api/runs')[1]), {'ids': [], 'deleted': [self.RID]})
-        self.assertEqual(self.req('GET', '/api/runs/' + self.RID)[0], 404)
+        self.put_run(RID, {'a': 1})
+        self.req('DELETE', '/api/runs/' + RID)
+        self.assertEqual(self.put_run(RID, {'a': 1})[0], 410)
+        self.assertEqual(json.loads(self.req('GET', '/api/runs')[1]), {'ids': [], 'deleted': [RID]})
+        self.assertEqual(self.req('GET', '/api/runs/' + RID)[0], 404)
 
     def test_cancellare_e_idempotente_anche_senza_la_prova(self):
-        self.assertEqual(self.req('DELETE', '/api/runs/' + self.RID)[0], 200)
-        self.assertEqual(self.req('DELETE', '/api/runs/' + self.RID)[0], 200)
-        self.assertEqual(json.loads(self.req('GET', '/api/runs')[1]), {'ids': [], 'deleted': [self.RID]})
-        self.assertEqual(self.put_run(self.RID, {'a': 1})[0], 410)
+        self.assertEqual(self.req('DELETE', '/api/runs/' + RID)[0], 200)
+        self.assertEqual(self.req('DELETE', '/api/runs/' + RID)[0], 200)
+        self.assertEqual(json.loads(self.req('GET', '/api/runs')[1]), {'ids': [], 'deleted': [RID]})
+        self.assertEqual(self.put_run(RID, {'a': 1})[0], 410)
 
     def test_cancellare_una_prova_non_tocca_le_altre_e_l_elenco_e_ordinato(self):
-        other = '1796377100000-timed-00000000'
-        later = '1796377300000-wait-ffffffff'
-        for i in (self.RID, other, later):
+        other, later = rid_at(-100, 'timed', '00000000'), rid_at(100, 'wait', 'ffffffff')
+        for i in (RID, other, later):
             self.put_run(i, {'i': i})
         self.req('DELETE', '/api/runs/' + later)
         self.req('DELETE', '/api/runs/' + other)
-        self.assertEqual(json.loads(self.req('GET', '/api/runs')[1]), {'ids': [self.RID], 'deleted': sorted([other, later])})
-        self.assertEqual(json.loads(self.req('GET', '/api/runs/' + self.RID)[1]), {'i': self.RID})
+        self.assertEqual(json.loads(self.req('GET', '/api/runs')[1]), {'ids': [RID], 'deleted': sorted([other, later])})
+        self.assertEqual(json.loads(self.req('GET', '/api/runs/' + RID)[1]), {'i': RID})
 
     def test_cancellare_id_non_valido_e_altri_metodi_ancora_vietati(self):
         for bad in ('..', '..%2f..%2fprogress', 'abc', '1796377200000-timed-0A1B2C3D', '1796377200000-timed-0a1b2c3d.json'):
             self.assertEqual(self.req('DELETE', '/api/runs/' + bad)[0], 400, bad)
         self.assertEqual(self.req('DELETE', '/api/runs')[0], 405)
-        self.assertEqual(self.req('POST', '/api/runs/' + self.RID, b'{}')[0], 405)
+        self.assertEqual(self.req('POST', '/api/runs/' + RID, b'{}')[0], 405)
         self.assertEqual(self.req('DELETE', '/api/progress')[0], 405)
 
-    def test_elenco_cancellate_senza_file_estranei(self):
-        os.makedirs(self.runs_dir())
-        for stray in ('note.deleted', '.x.deleted', 'ABC.deleted', '1796-timed-xx.deleted'):
-            open(os.path.join(self.runs_dir(), stray), 'w').write('')
-        self.assertEqual(json.loads(self.req('GET', '/api/runs')[1]), {'ids': [], 'deleted': []})
+    # ---- elenco paginato di riepiloghi
+    def fill(self, n=25):
+        """n prove: spartiti S/T alternati, modalità timed/wait, id crescenti con l'indice."""
+        ids = []
+        for i in range(n):
+            rid = rid_at(i * 1000, 'wait' if i % 3 == 0 else 'timed', '%08x' % i)
+            self.assertEqual(self.put_run(rid, self.run_obj(i, score='S' if i % 2 == 0 else 'T', mode='wait' if i % 3 == 0 else 'timed'))[0], 201)
+            ids.append(rid)
+        return ids
+
+    def test_elenco_paginato_dal_piu_recente_con_totale(self):
+        ids = self.fill(25)
+        st, p = self.getj('/api/runs?limit=10&offset=0')
+        self.assertEqual(st, 200)
+        self.assertEqual((p['total'], p['limit'], p['offset']), (25, 10, 0))
+        self.assertEqual([r['id'] for r in p['runs']], ids[::-1][:10])
+        self.assertEqual([r['id'] for r in self.getj('/api/runs?limit=10&offset=20')[1]['runs']], ids[::-1][20:])
+        p = self.getj('/api/runs?limit=10&offset=30')[1]
+        self.assertEqual((p['total'], p['runs']), (25, []))
+        # pagine consecutive = elenco intero, senza buchi né doppioni
+        seen = []
+        for off in range(0, 25, 10):
+            seen += [r['id'] for r in self.getj('/api/runs?limit=10&offset=%d' % off)[1]['runs']]
+        self.assertEqual(seen, ids[::-1])
+
+    def test_elenco_paginato_riepilogo_senza_dettaglio(self):
+        rid = rid_at(0)
+        self.put_run(rid, self.run_obj(7, score='Scala', mode='timed', events=[{'t': 1}] * 50, log=['x'] * 50))
+        r = self.getj('/api/runs?limit=5')[1]['runs'][0]
+        self.assertEqual(r, {'id': rid, 'score': 'Scala', 'mode': 'timed', 'percent': 57, 'stars': 3, 'bpm': 60, 'at': '2026-12-08T10:00:00.000Z', 'fromBeat': 0, 'beatsPerBar': 2})
+        # una prova senza quei campi (il server non conosce il formato) si elenca lo stesso, con null
+        self.put_run(rid_at(1), {'qualcosa': 1})
+        r = self.getj('/api/runs?limit=1')[1]['runs'][0]
+        self.assertEqual((r['id'], r['score'], r['percent']), (rid_at(1), None, None))
+
+    def test_elenco_paginato_filtri(self):
+        ids = self.fill(25)
+        s_ids = [i for k, i in enumerate(ids) if k % 2 == 0][::-1]
+        p = self.getj('/api/runs?limit=100&score=S')[1]
+        self.assertEqual((p['total'], [r['id'] for r in p['runs']]), (13, s_ids))
+        p = self.getj('/api/runs?limit=5&offset=5&score=S')[1]
+        self.assertEqual((p['total'], [r['id'] for r in p['runs']]), (13, s_ids[5:10]))
+        wait = [i for k, i in enumerate(ids) if k % 3 == 0][::-1]
+        p = self.getj('/api/runs?limit=100&mode=wait')[1]
+        self.assertEqual((p['total'], [r['id'] for r in p['runs']]), (len(wait), wait))
+        both = [i for k, i in enumerate(ids) if k % 2 == 0 and k % 3 == 0][::-1]
+        p = self.getj('/api/runs?limit=100&score=S&mode=wait')[1]
+        self.assertEqual((p['total'], [r['id'] for r in p['runs']]), (len(both), both))
+        p = self.getj('/api/runs?limit=100&score=' + urllib.parse.quote('Mouse è «così»'))[1]
+        self.assertEqual((p['total'], p['runs']), (0, []))
+        self.put_run(rid_at(99999), self.run_obj(1, score='Mouse è «così»'))
+        self.assertEqual(self.getj('/api/runs?limit=100&score=' + urllib.parse.quote('Mouse è «così»'))[1]['total'], 1)
+
+    def test_elenco_paginato_senza_cancellate_e_parametri_non_validi(self):
+        ids = self.fill(5)
+        self.req('DELETE', '/api/runs/' + ids[4])
+        p = self.getj('/api/runs?limit=10')[1]
+        self.assertEqual((p['total'], [r['id'] for r in p['runs']]), (4, ids[:4][::-1]))
+        for bad in ('limit=0', 'limit=-1', 'limit=abc', 'limit=201', 'limit=10&offset=-1', 'limit=10&offset=x', 'offset=1.5'):
+            self.assertEqual(self.req('GET', '/api/runs?' + bad)[0], 400, bad)
+        # senza parametri di paginazione resta l'elenco di tutti gli id (compatibilità con la pagina di prima)
+        self.assertEqual(sorted(self.getj('/api/runs')[1]), ['deleted', 'ids'])
+        self.assertEqual(len(self.getj('/api/runs?limit=1&offset=0')[1]['runs']), 1)
+
+    def test_elenco_paginato_usa_gli_indici(self):
+        self.fill(3)
+        idx = {r[1] for r in self.sql("PRAGMA index_list('runs')")}
+        self.assertTrue({'runs_score_id', 'runs_score_mode_id', 'runs_mode_id'} <= idx, idx)
+        plan = ' '.join(str(r) for r in self.sql('EXPLAIN QUERY PLAN ' + server.RunStore.LIST_SQL.format(where='score = ? AND mode = ?'), ('S', 'timed', 10, 0)))
+        self.assertIn('runs_score_mode_id', plan)
+        self.assertNotIn('TEMP B-TREE', plan, 'niente ordinamento a parte')
+
+    # ---- scambio a blocchi
+    def test_scarica_piu_prove_in_una_richiesta(self):
+        ids = self.fill(6)
+        self.req('DELETE', '/api/runs/' + ids[5])
+        st, r = self.getj_post('/api/runs/fetch', {'ids': [ids[0], ids[2], ids[5], rid_at(424242), ids[0]]})
+        self.assertEqual(st, 200)
+        self.assertEqual(sorted(r['runs']), sorted([ids[0], ids[2]]))
+        self.assertEqual(r['runs'][ids[0]], self.run_obj(0, score='S', mode='wait'))
+        self.assertEqual(sorted(r['missing']), sorted([ids[5], rid_at(424242)]))
+        self.assertEqual(self.getj_post('/api/runs/fetch', {'ids': []})[1], {'runs': {}, 'missing': []})
+
+    def getj_post(self, path, obj=None, raw=None):
+        st, body, _ = self.post(path, obj, raw)
+        return st, json.loads(body)
+
+    def test_scarica_a_blocchi_non_valido(self):
+        for body in ({'ids': 'x'}, {'ids': ['abc']}, {'ids': [RID, '../x']}, {'ids': [5]}, {}, [1], {'ids': [rid_at(i) for i in range(server.MAX_BATCH_IDS + 1)]}):
+            self.assertEqual(self.post('/api/runs/fetch', body)[0], 400, str(body)[:60])
+        self.assertEqual(self.post('/api/runs/fetch', raw=b'non json')[0], 400)
+        self.assertEqual(self.post('/api/runs/fetch', {'ids': [rid_at(i) for i in range(server.MAX_BATCH_IDS)]})[0], 200)
+
+    def test_invia_piu_prove_in_una_richiesta(self):
+        a, b, c = rid_at(1), rid_at(2), rid_at(3)
+        self.put_run(b, {'old': True})
+        self.req('DELETE', '/api/runs/' + c)
+        st, r = self.getj_post('/api/runs/batch', {'put': {a: {'score': 'A'}, b: {'new': True}, c: {'score': 'C'}}})
+        self.assertEqual(st, 200)
+        self.assertEqual({k: sorted(v) for k, v in r.items()}, {'created': [a], 'exists': [b], 'gone': [c], 'deleted': []})
+        self.assertEqual(self.getj('/api/runs/' + a)[1], {'score': 'A'})
+        self.assertEqual(self.getj('/api/runs/' + b)[1], {'old': True})
+        self.assertEqual(self.getj('/api/runs')[1], {'ids': [a, b], 'deleted': [c]})
+
+    def test_cancella_piu_prove_in_una_richiesta(self):
+        a, b, c, d = rid_at(1), rid_at(2), rid_at(3), rid_at(4)
+        self.put_run(a, {'a': 1}); self.put_run(b, {'a': 2})
+        st, r = self.getj_post('/api/runs/batch', {'delete': [a, c, a]})
+        self.assertEqual(st, 200)
+        self.assertEqual(sorted(r['deleted']), [a, c])
+        self.assertEqual(self.getj('/api/runs')[1], {'ids': [b], 'deleted': [a, c]})
+        # cancellare e inviare insieme: la lapide vince; ripetere è innocuo
+        st, r = self.getj_post('/api/runs/batch', {'put': {d: {'x': 1}}, 'delete': [d, d]})
+        self.assertEqual((r['created'], r['gone']), ([], [d]))
+        self.assertEqual(self.getj_post('/api/runs/batch', {'delete': [a]})[0], 200)
+        self.assertEqual(self.getj('/api/runs')[1], {'ids': [b], 'deleted': [a, c, d]})
+
+    def test_invia_a_blocchi_non_valido_non_scrive_niente(self):
+        good = rid_at(1)
+        for body in ({'put': {good: {'a': 1}, 'abc': {'a': 1}}}, {'put': {good: [1]}}, {'put': {good: {'a': 1}}, 'delete': ['..']}, {'put': [good]}, {'delete': 'x'}, {'put': 5}, [1], {'put': {good: {'x': 'a' * (server.MAX_RUN_BYTES + 1)}}},
+                     {'put': {rid_at(i): {} for i in range(server.MAX_BATCH_IDS + 1)}}):
+            self.assertEqual(self.post('/api/runs/batch', body)[0], 400, str(body)[:60])
+        self.assertEqual(self.post('/api/runs/batch', raw=b'{rotto')[0], 400)
+        self.assertEqual(self.getj('/api/runs')[1], {'ids': [], 'deleted': []})
+
+    def test_invia_a_blocchi_troppo_grande(self):
+        self.assertEqual(self.post('/api/runs/batch', raw=b' ' * (server.MAX_BATCH_BYTES + 1))[0], 413)
+        self.assertEqual(self.post('/api/runs/fetch', raw=b' ' * (server.MAX_BYTES + 1))[0], 413)
+
+    def test_blocchi_con_altri_percorsi_e_metodi(self):
+        self.assertEqual(self.req('GET', '/api/runs/batch')[0], 400, 'non è un id di prova')
+        self.assertEqual(self.req('PUT', '/api/runs/batch', b'{}')[0], 400)
+        self.assertEqual(self.req('POST', '/api/altro', b'{}')[0], 405)
+
+    # ---- concorrenza
+    def in_threads(self, fns):
+        out = [None] * len(fns)
+
+        def run(i):
+            out[i] = fns[i]()
+        ts = [threading.Thread(target=run, args=(i,)) for i in range(len(fns))]
+        for t in ts: t.start()
+        for t in ts: t.join()
+        return out
+
+    def test_scritture_contemporanee_dei_progressi_una_sola_vince(self):
+        _, _, h = self.req('GET', '/api/progress')
+        res = self.in_threads([lambda i=i: self.put({'v': i}, h['ETag'])[0] for i in range(12)])
+        self.assertEqual(sorted(res), [200] + [412] * 11)
+        v = self.getj('/api/progress')[1]['v']
+        self.assertIn(v, range(12))
+
+    def test_catena_di_scritture_con_etag_non_perde_aggiornamenti(self):
+        # ogni thread rilegge, aggiunge il suo numero e riscrive; su 412 riprova: alla fine ci sono tutti
+        def worker(i):
+            for _ in range(200):
+                st, body, h = self.req('GET', '/api/progress')
+                cur = json.loads(body).get('n', [])
+                if self.put({'n': cur + [i]}, h['ETag'])[0] == 200:
+                    return True
+            return False
+        self.assertEqual(self.in_threads([lambda i=i: worker(i) for i in range(8)]), [True] * 8)
+        self.assertEqual(sorted(self.getj('/api/progress')[1]['n']), list(range(8)))
+
+    def test_stessa_prova_inviata_insieme_una_sola_creazione(self):
+        res = self.in_threads([lambda: self.put_run(RID, {'a': 1})[0] for _ in range(12)])
+        self.assertEqual(sorted(res), [200] * 11 + [201])
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM runs'), [(1,)])
+
+    def test_prove_diverse_inviate_insieme(self):
+        ids = [rid_at(i) for i in range(30)]
+        res = self.in_threads([lambda r=r: self.put_run(r, {'r': r})[0] for r in ids])
+        self.assertEqual(res, [201] * 30)
+        self.assertEqual(self.getj('/api/runs')[1]['ids'], ids)
+
+    def test_cancellare_e_inviare_insieme_lascia_uno_stato_coerente(self):
+        for n in range(10):
+            rid = rid_at(n)
+            self.in_threads([lambda: self.put_run(rid, {'a': 1})[0], lambda: self.req('DELETE', '/api/runs/' + rid)[0], lambda: self.put_run(rid, {'a': 1})[0]])
+            st = self.req('GET', '/api/runs/' + rid)[0]
+            self.assertEqual(st, 404, 'dopo una cancellazione la prova non c\'è, qualunque sia l\'ordine')
+            self.assertEqual(self.put_run(rid, {'a': 1})[0], 410)
+        self.assertEqual(self.getj('/api/runs')[1]['ids'], [])
+        self.assertEqual(len(self.getj('/api/runs')[1]['deleted']), 10)
+
+    def test_letture_mentre_si_scrive(self):
+        ids = [rid_at(i) for i in range(20)]
+        stop = threading.Event()
+        errors = []
+
+        def reader():
+            while not stop.is_set():
+                st, body, _ = self.req('GET', '/api/runs?limit=5')
+                if st != 200:
+                    errors.append(st)
+        t = threading.Thread(target=reader)
+        t.start()
+        try:
+            self.assertEqual(self.in_threads([lambda r=r: self.put_run(r, {'r': r})[0] for r in ids]), [201] * 20)
+        finally:
+            stop.set()
+            t.join()
+        self.assertEqual(errors, [])
+
+
+class MigrationTest(Base):
+    """Importazione dei vecchi file (progress.json, runs/<id>.json, runs/<id>.deleted) nel DB: non distruttiva, idempotente."""
+
+    PROGRESS = b'{"version": 1, "records": {"timed|A": {"percent": 90, "stars": 2, "bpm": 60, "at": "2026-12-01T10:00:00.000Z"}}, "history": [], "deleted": []}'
+
+    def setUp(self):
+        # la cartella dei dati viene preparata con i vecchi file PRIMA di avviare il server: lo avvia il test
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = os.path.join(self.tmp.name, 'sub')
+        self.data = os.path.join(self.dir, 'progress.json')
+        self.db = os.path.join(self.dir, 'pianotrainer.db')
+        self.runs_dir = os.path.join(self.dir, 'runs')
+        self.warnings, self.infos = [], []
+        self._warn, self._info = server.warn, server.info
+        server.warn, server.info = self.warnings.append, self.infos.append
+        self.httpd = None
+
+    def legacy(self, runs=3, deleted=(), progress=True, stray=True):
+        os.makedirs(self.runs_dir)
+        ids = [rid_at(i * 10) for i in range(runs)]
+        for k, i in enumerate(ids):
+            with open(os.path.join(self.runs_dir, i + '.json'), 'wb') as f:
+                f.write(json.dumps({'score': 'A', 'mode': 'timed', 'percent': 10 + k, 'n': k}, indent=1).encode())
+        for i in deleted:
+            open(os.path.join(self.runs_dir, i + '.deleted'), 'wb').close()
+        if progress:
+            with open(self.data, 'wb') as f:
+                f.write(self.PROGRESS)
+        if stray:
+            for s in ('note.txt', '.run-x.tmp', 'ABC.json', '1796-timed-xx.json', 'note.deleted', 'ABC.deleted'):
+                with open(os.path.join(self.runs_dir, s), 'w') as f:
+                    f.write('{}')
+        return ids
+
+    def snapshot(self):
+        """Elenco e contenuto di tutti i file sotto la cartella dei dati escluso il DB: per vedere che i vecchi file non cambiano."""
+        out = {}
+        for root, _, files in os.walk(self.dir):
+            for n in files:
+                if n.startswith('pianotrainer.db'):
+                    continue
+                p = os.path.join(root, n)
+                with open(p, 'rb') as f:
+                    out[os.path.relpath(p, self.dir)] = (hashlib.sha1(f.read()).hexdigest(), os.stat(p).st_mtime_ns)
+        return out
+
+    def test_importa_prove_e_progressi_e_lascia_i_vecchi_file(self):
+        ids = self.legacy()
+        before = self.snapshot()
+        self.start()
+        st, body, h = self.req('GET', '/api/progress')
+        self.assertEqual((st, body), (200, self.PROGRESS))
+        self.assertEqual(h['ETag'], server.etag_of(self.PROGRESS), 'stesso ETag di prima: i client già aperti continuano a funzionare')
+        self.assertEqual(self.getj('/api/runs')[1], {'ids': ids, 'deleted': []})
+        self.assertEqual(self.getj('/api/runs/' + ids[1])[1], {'score': 'A', 'mode': 'timed', 'percent': 11, 'n': 1})
+        with open(os.path.join(self.runs_dir, ids[1] + '.json'), 'rb') as f:
+            self.assertEqual(self.req('GET', '/api/runs/' + ids[1])[1], f.read(), 'contenuto identico al file')
+        self.assertEqual(self.snapshot(), before, 'nessun vecchio file toccato (contenuto e data)')
+        self.assertEqual(self.warnings, [])
+        self.assertTrue(any('3 prove' in i for i in self.infos), self.infos)
+
+    def test_importa_le_lapidi_e_non_ricrea_le_prove_cancellate(self):
+        ids = self.legacy(runs=4, deleted=[rid_at(10), rid_at(500)])
+        self.start()
+        # rid_at(10) ha sia il file sia la lapide: vince la lapide; rid_at(500) è solo una lapide
+        self.assertEqual(self.getj('/api/runs')[1], {'ids': [ids[0], ids[2], ids[3]], 'deleted': [rid_at(10), rid_at(500)]})
+        self.assertEqual(self.req('GET', '/api/runs/' + ids[1])[0], 404)
+        self.assertEqual(self.put_run(ids[1], {'a': 1})[0], 410)
+
+    def test_riavvio_non_reimporta_e_non_duplica(self):
+        ids = self.legacy()
+        self.start()
+        first = self.sql('SELECT id, detail FROM runs ORDER BY id')
+        for _ in range(3):
+            self.restart()
+        self.assertEqual(self.sql('SELECT id, detail FROM runs ORDER BY id'), first)
+        self.assertEqual(self.getj('/api/runs')[1]['ids'], ids)
+        self.assertEqual(self.sql('SELECT COUNT(*) FROM progress'), [(1,)])
+
+    def test_dopo_la_migrazione_il_db_comanda(self):
+        ids = self.legacy()
+        self.start()
+        _, _, h = self.req('GET', '/api/progress')
+        self.assertEqual(self.put({'version': 1, 'nuovo': True}, h['ETag'])[0], 200)
+        self.assertEqual(self.req('DELETE', '/api/runs/' + ids[0])[0], 200)
+        self.assertEqual(self.put_run(rid_at(999), {'a': 1})[0], 201)
+        self.restart()
+        self.assertEqual(self.getj('/api/progress')[1], {'version': 1, 'nuovo': True}, 'i vecchi file non sovrascrivono quanto salvato dopo')
+        self.assertEqual(self.getj('/api/runs')[1], {'ids': [ids[1], ids[2], rid_at(999)], 'deleted': [ids[0]]})
+
+    def test_importazione_forzata_e_idempotente_e_rispetta_il_db(self):
+        ids = self.legacy()
+        self.start()
+        self.req('DELETE', '/api/runs/' + ids[0])
+        self.put_run(rid_at(999), {'a': 1})
+        _, _, h = self.req('GET', '/api/progress')
+        self.put({'version': 1, 'nuovo': True}, h['ETag'])
+        state = (self.sql('SELECT id, detail FROM runs ORDER BY id'), self.sql('SELECT * FROM deleted'), self.sql('SELECT body FROM progress'))
+        self.stop()
+        db = server.Database(self.dir)
+        for _ in range(2):
+            report = server.import_legacy(db, self.dir, self.data)
+        self.assertEqual(report['runs'], 0, 'tutto già presente (o cancellato): niente di nuovo')
+        self.assertEqual((self.sql('SELECT id, detail FROM runs ORDER BY id'), self.sql('SELECT * FROM deleted'), self.sql('SELECT body FROM progress')), state)
+
+    def test_una_prova_aggiunta_ai_vecchi_file_entra_solo_con_l_importazione_forzata(self):
+        ids = self.legacy(runs=1)
+        self.start()
+        late = rid_at(777)
+        with open(os.path.join(self.runs_dir, late + '.json'), 'w') as f:
+            json.dump({'score': 'A', 'late': True}, f)
+        self.restart()
+        self.assertEqual(self.getj('/api/runs')[1]['ids'], ids)
+        self.stop()
+        report = server.import_legacy(server.Database(self.dir), self.dir, self.data)
+        self.assertEqual(report['runs'], 1)
+        self.start()
+        self.assertEqual(self.getj('/api/runs')[1]['ids'], ids + [late])
+
+    def test_file_corrotti_si_saltano_e_si_dicono(self):
+        ids = self.legacy(runs=3)
+        with open(os.path.join(self.runs_dir, ids[1] + '.json'), 'w') as f:
+            f.write('{rotto')
+        with open(os.path.join(self.runs_dir, rid_at(5000) + '.json'), 'w') as f:
+            f.write('[1, 2]')
+        with open(os.path.join(self.runs_dir, rid_at(6000) + '.json'), 'wb') as f:
+            f.write(b'\xff\xfe\x00nonutf8')
+        with open(self.data, 'w') as f:
+            f.write('{rotto')
+        before = self.snapshot()
+        self.start()
+        self.assertEqual(self.getj('/api/runs')[1]['ids'], [ids[0], ids[2]])
+        self.assertEqual(self.getj('/api/progress')[1], {})
+        self.assertEqual(self.req('GET', '/api/progress')[2]['ETag'], server.NONE_ETAG)
+        text = '\n'.join(self.warnings)
+        for needle in (ids[1], rid_at(5000), rid_at(6000), 'progress.json'):
+            self.assertIn(needle, text)
+        self.assertEqual(self.snapshot(), before, 'anche i file rotti restano dove sono')
+        # il server resta usabile: si può scrivere sopra i progressi
+        _, _, h = self.req('GET', '/api/progress')
+        self.assertEqual(self.put({'version': 1}, h['ETag'])[0], 200)
+
+    def test_prova_troppo_grande_nei_vecchi_file_si_salta(self):
+        ids = self.legacy(runs=1, progress=False)
+        with open(os.path.join(self.runs_dir, rid_at(5000) + '.json'), 'w') as f:
+            json.dump({'x': 'a' * (server.MAX_RUN_BYTES + 1)}, f)
+        self.start()
+        self.assertEqual(self.getj('/api/runs')[1]['ids'], ids)
+        self.assertIn(rid_at(5000), '\n'.join(self.warnings))
+
+    def test_cartella_dati_vuota_o_senza_vecchi_file(self):
+        self.start()
+        self.assertEqual(self.getj('/api/runs')[1], {'ids': [], 'deleted': []})
+        self.assertEqual(self.getj('/api/progress')[1], {})
+        self.assertTrue(os.path.exists(self.db))
+        self.assertEqual(self.warnings, [])
+        self.restart()
+        self.assertEqual(self.getj('/api/runs')[1], {'ids': [], 'deleted': []})
+
+    def test_cartella_con_solo_runs_o_solo_progressi(self):
+        self.legacy(runs=2, progress=False)
+        self.start()
+        self.assertEqual(len(self.getj('/api/runs')[1]['ids']), 2)
+        self.assertEqual(self.getj('/api/progress')[1], {})
+        self.stop()
+        os.unlink(self.db)
+        for n in os.listdir(self.runs_dir):
+            os.unlink(os.path.join(self.runs_dir, n))
+        os.rmdir(self.runs_dir)
+        with open(self.data, 'wb') as f:
+            f.write(self.PROGRESS)
+        self.start()
+        self.assertEqual(self.req('GET', '/api/progress')[1], self.PROGRESS)
+        self.assertEqual(self.getj('/api/runs')[1]['ids'], [])
+
+    def test_db_corrotto_viene_messo_da_parte_e_si_riparte(self):
+        ids = self.legacy()
+        os.makedirs(self.dir, exist_ok=True)
+        junk = b'questo non e un database sqlite ' * 200
+        with open(self.db, 'wb') as f:
+            f.write(junk)
+        self.start()
+        side = [n for n in os.listdir(self.dir) if n.startswith('pianotrainer.db.corrotto-')]
+        self.assertEqual(len(side), 1, os.listdir(self.dir))
+        with open(os.path.join(self.dir, side[0]), 'rb') as f:
+            self.assertEqual(f.read(), junk, 'il file rovinato non si cancella')
+        self.assertTrue(any('corrott' in w for w in self.warnings), self.warnings)
+        self.assertEqual(self.getj('/api/runs')[1]['ids'], ids, 'dai vecchi file si reimporta')
+        self.assertEqual(self.req('GET', '/api/progress')[1], self.PROGRESS)
+        self.restart()
+        self.assertEqual(len([n for n in os.listdir(self.dir) if n.startswith('pianotrainer.db.corrotto-')]), 1, 'al riavvio non se ne crea un altro')
+
+    def test_db_corrotto_senza_vecchi_file_riparte_vuoto(self):
+        os.makedirs(self.dir)
+        with open(self.db, 'wb') as f:
+            f.write(b'\x00garbage' * 500)
+        self.start()
+        self.assertEqual(self.getj('/api/runs')[1], {'ids': [], 'deleted': []})
+        self.assertEqual(self.put_run(RID, {'a': 1})[0], 201)
+
+    def test_db_di_zero_byte_e_come_nuovo(self):
+        os.makedirs(self.dir)
+        open(self.db, 'wb').close()
+        self.start()
+        self.assertEqual(self.put_run(RID, {'a': 1})[0], 201)
+        self.assertEqual(self.warnings, [])
+
+    @unittest.skipIf(os.geteuid() == 0, 'root scrive ovunque')
+    def test_cartella_non_scrivibile_da_un_errore_chiaro(self):
+        os.makedirs(self.dir)
+        os.chmod(self.dir, 0o500)
+        try:
+            with self.assertRaises(SystemExit) as cm:
+                server.make_server('127.0.0.1', 0, self.data)
+            self.assertIn(self.dir, str(cm.exception))
+        finally:
+            os.chmod(self.dir, 0o700)
+
+    def test_data_puo_essere_una_cartella(self):
+        ids = self.legacy()
+        self.start(self.dir)
+        self.assertEqual(self.getj('/api/runs')[1]['ids'], ids)
+        self.assertEqual(self.req('GET', '/api/progress')[1], self.PROGRESS)
+        self.assertTrue(os.path.exists(self.db))
+
+    def test_molte_prove(self):
+        os.makedirs(self.runs_dir)
+        n = 1500
+        for i in range(n):
+            with open(os.path.join(self.runs_dir, rid_at(i) + '.json'), 'w') as f:
+                json.dump({'score': 'S%d' % (i % 3), 'mode': 'wait', 'percent': i % 100}, f)
+        self.start()
+        p = self.getj('/api/runs?limit=10&offset=100&score=S1')[1]
+        self.assertEqual(p['total'], n // 3)
+        self.assertEqual(len(p['runs']), 10)
+        self.assertEqual(len(self.getj('/api/runs')[1]['ids']), n)
 
 
 if __name__ == '__main__':

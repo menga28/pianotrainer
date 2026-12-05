@@ -1587,89 +1587,179 @@ function recordRun(sum, g, at) {
   return `Record: ${r.previous.percent}%${r.previous.percent === g.percent ? ' (pari)' : ''}.`;
 }
 
-// ---------- Prove: il dettaglio di ogni prova sta in un archivio a parte (IndexedDB nel browser, data/runs/<id>.json sul server), i progressi restano solo riepiloghi
+// ---------- Prove: il dettaglio di ogni prova sta in un archivio a parte (IndexedDB nel browser, tabella runs del DB SQLite sul server), i progressi restano solo riepiloghi
 //TODO: si salva solo la prova arrivata in fondo: una prova fermata a metà (Ferma, Esc, cambio spartito) non lascia traccia, anche se i suoi tasti e il registro servirebbero per capire cosa è andato storto
-//TODO: tutte le prove stanno in memoria (`runsAll`, con tasti e registro): con migliaia di prove conviene tenere in memoria solo l'elenco e le note, e leggere il resto della prova scelta dall'archivio
-// Se IndexedDB non c'è o è bloccato (es. navigazione privata di alcuni browser) si ripiega su una Map in memoria e la pagina lo dice: le prove valgono finché la pagina resta aperta (con il server vengono comunque inviate).
+//TODO: una macchina nuova scarica dal server il dettaglio di tutte le prove (a blocchi): con migliaia di prove sono decine di MB una tantum; si potrebbe scaricare solo il riepilogo con le note (bastano a elenco e statistiche) e il resto (tasti, registro) alla prima apertura di una prova
+// IndexedDB ha due archivi: `runs` (id -> dettaglio intero, si legge solo aprendo una prova) e `sums` (riepilogo con le note, T.runDigest, con gli indici per spartito e per spartito+modalità: elenco paginato, conteggi e statistiche
+// a cursore senza mai caricare tutto). Se IndexedDB non c'è o è bloccato (es. navigazione privata di alcuni browser) si ripiega su una Map in memoria e la pagina lo dice: le prove valgono finché la pagina resta aperta (con il server vengono comunque inviate).
 const RunDB = (() => {
   let dbp = null, mem = null;
+  const KEY_MAX = '\uffff';
   const open = () => dbp || (dbp = new Promise((res, rej) => {
     if (!window.indexedDB) return rej(new Error('IndexedDB non disponibile'));
-    const r = indexedDB.open('pianotrainer', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('runs');
-    r.onsuccess = () => res(r.result);
+    const r = indexedDB.open('pianotrainer', 2);
+    r.onupgradeneeded = (ev) => {
+      const db = r.result;
+      if (ev.oldVersion < 1) db.createObjectStore('runs');
+      if (ev.oldVersion < 2) {
+        const sums = db.createObjectStore('sums', { keyPath: 'id' });
+        sums.createIndex('score', ['score', 'id']);
+        sums.createIndex('scoremode', ['score', 'mode', 'id']);
+        // le prove già salvate (archivio versione 1) ricevono il loro riepilogo, una alla volta
+        r.transaction.objectStore('runs').openCursor().onsuccess = (e) => {
+          const c = e.target.result;
+          if (!c) return;
+          const d = T.runDigest(c.value);
+          if (d) sums.put({ ...d, id: c.key });
+          c.continue();
+        };
+      }
+    };
+    r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); dbp = null; }; res(r.result); };
     r.onerror = () => rej(r.error);
     r.onblocked = () => rej(new Error('IndexedDB bloccato'));
   }));
   const wrap = (req) => new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); });
+  const done = (tx) => new Promise((res, rej) => { tx.oncomplete = () => res(); tx.onerror = tx.onabort = () => rej(tx.error); });
+  // fn(tx) con una transazione sui due archivi; senza IndexedDB fn(null) lavora sulla Map
   async function use(mode, fn) {
     if (!mem) {
-      try { const db = await open(); return await fn(db.transaction('runs', mode).objectStore('runs')); }
+      try { const db = await open(); return await fn(db.transaction(['runs', 'sums'], mode)); }
       catch (e) { console.error('[RUNS] archivio non disponibile, uso la memoria', e); storageProblem('Prove non salvate nel browser', e); mem = new Map(); }
     }
     return fn(null);
   }
+  const sumOf = (id, run) => { const d = T.runDigest(run); return d && { ...d, id }; };
+  // version cambia a ogni scrittura (prima e dopo): le statistiche in cache si ricalcolano
+  const bump = (self, p) => { self.version++; return p.finally(() => { self.version++; }); };
+  const rangeOf = (score) => IDBKeyRange.bound([score, ''], [score, KEY_MAX]);
+  const memSums = (score, mode) => [...mem.values()].map((x) => x.sum).filter((d) => d && (score === null || d.score === score) && (!mode || d.mode === mode)).sort((a, b) => (a.id < b.id ? -1 : 1));
+  // Cursore sull'indice giusto (nessun filtro = chiave primaria di `sums`), nell'ordine voluto; cb(riepilogo) può fermarlo ritornando false; skip = voci da saltare in testa
+  function walk(tx, score, mode, dir, cb, skip = 0) {
+    const sums = tx.objectStore('sums');
+    const src = score === null ? sums : mode ? sums.index('scoremode') : sums.index('score');
+    const range = score === null ? null : mode ? IDBKeyRange.bound([score, mode, ''], [score, mode, KEY_MAX]) : rangeOf(score);
+    return new Promise((res, rej) => {
+      const req = src.openCursor(range, dir);
+      let first = true;
+      req.onerror = () => rej(req.error);
+      req.onsuccess = () => {
+        const c = req.result;
+        if (!c) return res();
+        if (first && skip > 0) { first = false; c.advance(skip); return; }
+        first = false;
+        if (cb(c.value) === false) return res();
+        c.continue();
+      };
+    });
+  }
   return {
-    put: (id, run) => use('readwrite', (st) => (st ? new Promise((res, rej) => {
-      const tx = st.transaction;
-      tx.oncomplete = () => res(); tx.onerror = tx.onabort = () => rej(tx.error);
-      st.put(run, id);
-    }) : mem.set(id, run))),
-    del: (id) => use('readwrite', (st) => (st ? new Promise((res, rej) => {
-      const tx = st.transaction;
-      tx.oncomplete = () => res(); tx.onerror = tx.onabort = () => rej(tx.error);
-      st.delete(id);
-    }) : void mem.delete(id))),
-    get: (id) => use('readonly', (st) => (st ? wrap(st.get(id)) : mem.get(id))),
-    ids: () => use('readonly', async (st) => (st ? wrap(st.getAllKeys()) : [...mem.keys()])),
-    all: () => use('readonly', async (st) => {
-      if (!st) return [...mem].map(([id, run]) => ({ id, run }));
-      const [keys, vals] = await Promise.all([wrap(st.getAllKeys()), wrap(st.getAll())]);
-      return keys.map((id, i) => ({ id, run: vals[i] }));
+    version: 0,
+    // entries = [{ id, run }]: dettaglio e riepilogo nella stessa transazione
+    putMany(entries) {
+      return bump(this, use('readwrite', (tx) => {
+        if (!tx) { entries.forEach(({ id, run }) => mem.set(id, { run, sum: sumOf(id, run) })); return undefined; }
+        const runs = tx.objectStore('runs'), sums = tx.objectStore('sums');
+        for (const { id, run } of entries) {
+          runs.put(run, id);
+          const d = sumOf(id, run);
+          if (d) sums.put(d);
+        }
+        return done(tx);
+      }));
+    },
+    put(id, run) { return this.putMany([{ id, run }]); },
+    delMany(ids) {
+      return bump(this, use('readwrite', (tx) => {
+        if (!tx) { ids.forEach((id) => mem.delete(id)); return undefined; }
+        ids.forEach((id) => { tx.objectStore('runs').delete(id); tx.objectStore('sums').delete(id); });
+        return done(tx);
+      }));
+    },
+    get: (id) => use('readonly', (tx) => (tx ? wrap(tx.objectStore('runs').get(id)) : (mem.get(id) || {}).run)),
+    // [id, dettaglio] per gli id che ci sono
+    getMany: (ids) => use('readonly', async (tx) => {
+      if (!tx) return ids.filter((id) => mem.has(id)).map((id) => [id, mem.get(id).run]);
+      const runs = await Promise.all(ids.map((id) => wrap(tx.objectStore('runs').get(id))));
+      return ids.map((id, i) => [id, runs[i]]).filter((x) => x[1]);
+    }),
+    ids: () => use('readonly', (tx) => (tx ? wrap(tx.objectStore('runs').getAllKeys()) : [...mem.keys()])),
+    digest: (id) => use('readonly', (tx) => (tx ? wrap(tx.objectStore('sums').get(id)) : (mem.get(id) || {}).sum)),
+    // quante prove (di uno spartito, se dato)
+    count: (score = null) => use('readonly', (tx) => {
+      if (!tx) return memSums(score).length;
+      return wrap(score === null ? tx.objectStore('sums').count() : tx.objectStore('sums').index('score').count(rangeOf(score)));
+    }),
+    // limit riepiloghi dalla più recente, saltando offset
+    page: ({ score = null, offset = 0, limit = 10 }) => use('readonly', async (tx) => {
+      if (!tx) return memSums(score).reverse().slice(offset, offset + limit);
+      const out = [];
+      if (limit > 0) await walk(tx, score, null, 'prev', (d) => { out.push(d); return out.length < limit; }, offset);
+      return out;
+    }),
+    // quante prove più recenti di quella con questo id (= la sua posizione nell'elenco, da 0)
+    rank: (id, score = null) => use('readonly', (tx) => {
+      if (!tx) return memSums(score).filter((d) => d.id > id).length;
+      return wrap(score === null ? tx.objectStore('sums').count(IDBKeyRange.lowerBound(id, true)) : tx.objectStore('sums').index('score').count(IDBKeyRange.bound([score, id], [score, KEY_MAX], true, false)));
+    }),
+    // cb(riepilogo) per ogni prova dello spartito (e della modalità, se data) dalla più vecchia, una alla volta
+    scan: (score, mode, cb) => use('readonly', async (tx) => {
+      if (!tx) { memSums(score, mode).forEach(cb); return; }
+      await walk(tx, score, mode, 'next', (d) => { cb(d); });
     }),
   };
 })();
 
-const RUNS_URL = '/api/runs', RUNS_PAGE = 10;
-let runsAll = [], runsSel = null, runsPage = 0, runsAsk = null, runsFocus = null, runsBusy = false;
+const RUNS_URL = '/api/runs', RUNS_PAGE = 10, RUNS_FETCH = 20, RUNS_SEND = 25, RUNS_TOMB = 500;
+let runsSel = null, runsPage = 0, runsAsk = null, runsFocus = null, runsBusy = false, runsSeq = 0, shownRun = null;
 const badRuns = new Set();
+const postJSON = (url, obj, ms) => fetchT(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj) }, ms);
 
-// Allinea l'archivio col server: invia le prove che il server non ha, scarica quelle che mancano qui (una prova non cambia mai: stesso id = stessa prova).
-// Le prove cancellate (lapidi: progress.deleted qui, `deleted` sul server) non si inviano né si scaricano: si toglie la copia dove c'è ancora, e la lapide si porta dove manca.
+// Allinea l'archivio col server a blocchi: legge l'elenco degli id (una richiesta), invia le prove che il server non ha (25 per richiesta), scarica quelle che mancano qui (20 per richiesta) e porta le lapidi dove mancano (500 per richiesta).
+// Una prova non cambia mai: stesso id = stessa prova. Le prove cancellate (lapidi: progress.deleted qui, `deleted` sul server) non si inviano né si scaricano: si toglie la copia dove c'è ancora.
 async function syncRuns() {
-  const res = await fetchT(RUNS_URL);
+  const t0 = performance.now(), n = { sent: 0, got: 0, requests: 1 };
+  const res = await fetchT(RUNS_URL, {}, 8000);
   if (!res.ok) throw new Error(res.status === 404 || res.status === 501 ? 'questo server non salva le prove: avvia python3 server.py' : `il server risponde ${res.status} sulle prove`);
   const body = await res.json(), remote = new Set(body.ids || []), gone = new Set(body.deleted || []), local = new Set(await RunDB.ids());
   const mine = new Set(progress.deleted), learned = [...gone].filter((id) => !mine.has(id));
   if (learned.length) { progress = learned.reduce((p, id) => T.removeRun(p, id), progress); saveLocalProgress(); updateScoreLabels(); }
   const dead = new Set([...gone, ...progress.deleted]);
   let changed = false;
-  for (const id of dead) {
-    if (local.has(id)) { await RunDB.del(id); local.delete(id); changed = true; }
-    if (gone.has(id)) continue;
-    const del = await fetchT(`${RUNS_URL}/${id}`, { method: 'DELETE' }, 8000);
-    if (!del.ok) throw new Error(`il server risponde ${del.status} alla cancellazione di una prova`);
+  const drop = [...dead].filter((id) => local.has(id));
+  if (drop.length) { await RunDB.delMany(drop); drop.forEach((id) => local.delete(id)); changed = true; }
+  const tomb = [...dead].filter((id) => !gone.has(id));
+  for (let i = 0; i < tomb.length; i += RUNS_TOMB) {
+    const r = await postJSON(`${RUNS_URL}/batch`, { delete: tomb.slice(i, i + RUNS_TOMB) }, 20000); n.requests++;
+    if (!r.ok) throw new Error(`il server risponde ${r.status} alla cancellazione delle prove`);
   }
-  for (const id of local) {
-    if (remote.has(id)) continue;
-    const put = await fetchT(`${RUNS_URL}/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(await RunDB.get(id)) }, 8000);
-    if (!put.ok && put.status !== 410) throw new Error(`il server risponde ${put.status} alla scrittura di una prova`);
+  const up = [...local].filter((id) => !remote.has(id));
+  for (let i = 0; i < up.length; i += RUNS_SEND) {
+    const put = Object.fromEntries(await RunDB.getMany(up.slice(i, i + RUNS_SEND)));
+    if (!Object.keys(put).length) continue;
+    const r = await postJSON(`${RUNS_URL}/batch`, { put }, 30000); n.requests++;
+    if (!r.ok) throw new Error(`il server risponde ${r.status} alla scrittura delle prove`);
+    n.sent += Object.keys(put).length;
   }
-  for (const id of remote) {
-    if (local.has(id) || dead.has(id) || badRuns.has(id)) continue;
-    const r = await fetchT(`${RUNS_URL}/${id}`, {}, 8000);
-    if (!r.ok) throw new Error(`il server risponde ${r.status} alla lettura di una prova`);
-    const run = T.cleanRunDetail(await r.json());
-    if (!run || T.runId(run) !== id) { badRuns.add(id); console.warn('[RUNS] prova del server non valida, ignorata', id); continue; }
-    await RunDB.put(id, run); changed = true;
+  const down = [...remote].filter((id) => !local.has(id) && !dead.has(id) && !badRuns.has(id));
+  for (let i = 0; i < down.length; i += RUNS_FETCH) {
+    const r = await postJSON(`${RUNS_URL}/fetch`, { ids: down.slice(i, i + RUNS_FETCH) }, 30000); n.requests++;
+    if (!r.ok) throw new Error(`il server risponde ${r.status} alla lettura delle prove`);
+    const got = (await r.json()).runs || {}, entries = [];
+    for (const [id, raw] of Object.entries(got)) {
+      const run = T.cleanRunDetail(raw);
+      if (!run || T.runId(run) !== id) { badRuns.add(id); console.warn('[RUNS] prova del server non valida, ignorata', id); continue; }
+      entries.push({ id, run });
+    }
+    if (entries.length) { await RunDB.putMany(entries); changed = true; n.got += entries.length; }
   }
   if (changed) await loadRuns();
+  console.log(`[TIMING] sincronizzazione prove ${Math.round(performance.now() - t0)} ms (${remote.size} sul server, ${local.size} qui, inviate ${n.sent}, scaricate ${n.got}, richieste ${n.requests})`);
 }
 
-async function loadRuns() {
-  try { runsAll = (await RunDB.all()).filter((x) => x.run).sort((a, b) => (a.run.at < b.run.at ? 1 : a.run.at > b.run.at ? -1 : 0)); }
-  catch (e) { console.error('[RUNS] lettura fallita', e); runsAll = []; storageProblem('Prove non lette', e); }
-  renderRuns(); renderWeak();
+// Rilegge l'archivio e ridisegna elenco e statistiche (selectId = prova da mostrare, se si è appena salvata).
+async function loadRuns(selectId) {
+  await Promise.all([renderRuns(selectId), renderWeak()]);
 }
 
 // Registra il dettaglio della prova appena finita (la parte prima del primo await legge la sessione, che il resto della pagina può cambiare subito).
@@ -1687,8 +1777,7 @@ async function saveRun(g, at) {
   const id = T.runId(run);
   try { await RunDB.put(id, run); }
   catch (e) { console.error('[RUNS] scrittura fallita', e); log('Dettaglio della prova non salvato: ' + e.message); }
-  await loadRuns();
-  renderRuns(id);
+  await loadRuns(id);
   syncProgress();
 }
 
@@ -1716,7 +1805,7 @@ async function deleteRun(id) {
   runsBusy = true; runsAsk = null;
   const msg = $('runsmsg'); msg.textContent = '';
   try {
-    await RunDB.del(id);
+    await RunDB.delMany([id]);
     progress = T.removeRun(progress, id); saveLocalProgress();
     if (runsSel === id) runsSel = null;
     await loadRuns();
@@ -1730,56 +1819,75 @@ async function deleteRun(id) {
   syncProgress();
 }
 
-// Elenco paginato (10 per pagina, dalla più recente). selectId = prova da mostrare (e da portare in vista); senza, resta la scelta o la più recente. Tutti i testi entrano con textContent: i dati vengono dal server o dal browser e non sono fidati.
-function renderRuns(selectId) {
-  $('runscard').hidden = !runsAll.length;
-  if (!runsAll.length) return;
-  const name = SPARTITI[Number($('exercise').value)].name;
-  const list = $('runsfilter').value === 'this' ? runsAll.filter((x) => x.run.score === name) : runsAll;
-  const pages = Math.max(1, Math.ceil(list.length / RUNS_PAGE));
-  if (selectId) { runsSel = selectId; const i = list.findIndex((x) => x.id === selectId); if (i >= 0) runsPage = Math.floor(i / RUNS_PAGE); }
-  if (!list.some((x) => x.id === runsSel)) runsSel = list.length ? list[0].id : null;
-  runsPage = Math.min(Math.max(0, runsPage), pages - 1);
-  $('runscount').textContent = `${list.length} ${list.length === 1 ? 'prova' : 'prove'}`;
-  const box = $('runslist'); box.innerHTML = '';
-  if (!list.some((x) => x.id === runsAsk)) runsAsk = null;
-  const t = makeTable(['Data', 'Spartito', 'Modalità', 'Risultato', ''], list.slice(runsPage * RUNS_PAGE, (runsPage + 1) * RUNS_PAGE).map(({ id, run }) => [
-    [when(run.at)], [run.score], [(run.mode === 'timed' ? 'a tempo' + (run.bpm ? ' ' + run.bpm : '') : 'aspetta') + (run.fromBeat > 0 ? ' (parziale)' : '')], [`${stars(run.stars)} ${run.percent}%`], ['', 'act'],
-  ]));
-  t.tHead.rows[0].cells[4].setAttribute('aria-label', 'Azioni');
-  let focusEl = null;
-  [...t.tBodies[0].rows].forEach((tr, k) => {
-    const { id, run } = list[runsPage * RUNS_PAGE + k];
-    tr.className = 'pick' + (id === runsSel ? ' sel' : '');
-    tr.tabIndex = 0; tr.setAttribute('aria-current', String(id === runsSel));
-    const pick = () => { runsSel = id; renderRuns(); };
-    tr.onclick = pick;
-    tr.onkeydown = (e) => { if (e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(); } };
-    if (runsFocus && runsFocus.id === id && runsFocus.what === 'row') focusEl = tr;
-    const what = `la prova del ${when(run.at)} (${run.score})`, act = tr.cells[4];
-    const btn = (label, cls, label2, fn) => {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'rowbtn' + (cls ? ' ' + cls : ''); b.textContent = label; b.setAttribute('aria-label', label2);
-      b.disabled = runsBusy; b.onclick = (e) => { e.stopPropagation(); fn(); }; act.appendChild(b); return b;
-    };
-    if (id === runsAsk) {
-      btn('Sì, elimina', 'sure', `Conferma: elimina ${what}`, () => deleteRun(id));
-      const no = btn('Annulla', '', `Annulla: tieni ${what}`, () => { runsAsk = null; runsFocus = { id, what: 'del' }; renderRuns(); });
-      if (runsFocus && runsFocus.id === id && runsFocus.what === 'no') focusEl = no;
-    } else {
-      const del = btn('Elimina', '', `Elimina ${what}`, () => { runsAsk = id; runsFocus = { id, what: 'no' }; renderRuns(); });
-      if (runsFocus && runsFocus.id === id && runsFocus.what === 'del') focusEl = del;
+// Elenco paginato (10 per pagina, dalla più recente), letto a cursore dall'archivio: in memoria c'è solo la pagina. selectId = prova da mostrare (e da portare in vista); senza, resta la scelta o la più recente.
+// Il dettaglio si legge solo quando la prova scelta cambia. Tutti i testi entrano con textContent: i dati vengono dal server o dal browser e non sono fidati.
+// Più chiamate in corso: vale l'ultima (runsSeq), le altre non toccano più il DOM dopo gli await.
+async function renderRuns(selectId) {
+  const seq = ++runsSeq, t0 = performance.now();
+  try {
+    const name = SPARTITI[Number($('exercise').value)].name, score = $('runsfilter').value === 'this' ? name : null;
+    const all = await RunDB.count(), total = score === null ? all : await RunDB.count(score);
+    if (seq !== runsSeq) return;
+    $('runscard').hidden = !all;
+    if (!all) return;
+    const pages = Math.max(1, Math.ceil(total / RUNS_PAGE));
+    const inList = (d) => d && (score === null || d.score === score);
+    if (selectId) {
+      const d = await RunDB.digest(selectId);
+      if (inList(d)) { runsSel = selectId; runsPage = Math.floor((await RunDB.rank(selectId, score)) / RUNS_PAGE); }
     }
-  });
-  box.appendChild(t);
-  if (focusEl) focusEl.focus();
-  runsFocus = null;
-  const pg = $('runspager'); pg.innerHTML = '';
-  pg.hidden = pages < 2;
-  const btn = (label, delta, disabled) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'pgbtn'; b.textContent = label; b.disabled = disabled; b.onclick = () => { runsPage += delta; renderRuns(); }; return b; };
-  const info = document.createElement('span'); info.textContent = `Pagina ${runsPage + 1} di ${pages}`;
-  pg.append(btn('‹ Più recenti', -1, runsPage === 0), info, btn('Più vecchie ›', 1, runsPage >= pages - 1));
-  const cur = list.find((x) => x.id === runsSel);
-  showRun(cur ? cur.run : null);
+    let cur = runsSel ? await RunDB.digest(runsSel) : null;
+    if (!inList(cur)) cur = (await RunDB.page({ score, offset: 0, limit: 1 }))[0] || null;
+    runsSel = cur ? cur.id : null;
+    runsPage = Math.min(Math.max(0, runsPage), pages - 1);
+    const items = await RunDB.page({ score, offset: runsPage * RUNS_PAGE, limit: RUNS_PAGE });
+    const detail = cur && shownRun !== cur.id ? (await RunDB.get(cur.id)) || null : undefined;
+    if (seq !== runsSeq) return;
+    $('runscount').textContent = `${total} ${total === 1 ? 'prova' : 'prove'}`;
+    const box = $('runslist'); box.innerHTML = '';
+    if (!items.some((x) => x.id === runsAsk)) runsAsk = null;
+    const t = makeTable(['Data', 'Spartito', 'Modalità', 'Risultato', ''], items.map((run) => [
+      [when(run.at)], [run.score], [(run.mode === 'timed' ? 'a tempo' + (run.bpm ? ' ' + run.bpm : '') : 'aspetta') + (run.fromBeat > 0 ? ' (parziale)' : '')], [`${stars(run.stars)} ${run.percent}%`], ['', 'act'],
+    ]));
+    t.tHead.rows[0].cells[4].setAttribute('aria-label', 'Azioni');
+    let focusEl = null;
+    [...t.tBodies[0].rows].forEach((tr, k) => {
+      const run = items[k], id = run.id;
+      tr.className = 'pick' + (id === runsSel ? ' sel' : '');
+      tr.tabIndex = 0; tr.setAttribute('aria-current', String(id === runsSel));
+      const pick = () => { runsSel = id; renderRuns(); };
+      tr.onclick = pick;
+      tr.onkeydown = (e) => { if (e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(); } };
+      if (runsFocus && runsFocus.id === id && runsFocus.what === 'row') focusEl = tr;
+      const what = `la prova del ${when(run.at)} (${run.score})`, act = tr.cells[4];
+      const btn = (label, cls, label2, fn) => {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'rowbtn' + (cls ? ' ' + cls : ''); b.textContent = label; b.setAttribute('aria-label', label2);
+        b.disabled = runsBusy; b.onclick = (e) => { e.stopPropagation(); fn(); }; act.appendChild(b); return b;
+      };
+      if (id === runsAsk) {
+        btn('Sì, elimina', 'sure', `Conferma: elimina ${what}`, () => deleteRun(id));
+        const no = btn('Annulla', '', `Annulla: tieni ${what}`, () => { runsAsk = null; runsFocus = { id, what: 'del' }; renderRuns(); });
+        if (runsFocus && runsFocus.id === id && runsFocus.what === 'no') focusEl = no;
+      } else {
+        const del = btn('Elimina', '', `Elimina ${what}`, () => { runsAsk = id; runsFocus = { id, what: 'no' }; renderRuns(); });
+        if (runsFocus && runsFocus.id === id && runsFocus.what === 'del') focusEl = del;
+      }
+    });
+    box.appendChild(t);
+    if (focusEl) focusEl.focus();
+    runsFocus = null;
+    const pg = $('runspager'); pg.innerHTML = '';
+    pg.hidden = pages < 2;
+    const btn = (label, delta, disabled) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'pgbtn'; b.textContent = label; b.disabled = disabled; b.onclick = () => { runsPage += delta; renderRuns(); }; return b; };
+    const info = document.createElement('span'); info.textContent = `Pagina ${runsPage + 1} di ${pages}`;
+    pg.append(btn('‹ Più recenti', -1, runsPage === 0), info, btn('Più vecchie ›', 1, runsPage >= pages - 1));
+    if (!cur) { shownRun = null; showRun(null); }
+    else if (detail !== undefined) { shownRun = detail ? cur.id : null; showRun(detail); }
+    console.log(`[TIMING] elenco prove ${Math.round(performance.now() - t0)} ms (${total} prove, pagina ${runsPage + 1} di ${pages})`);
+  } catch (e) {
+    console.error('[RUNS] lettura fallita', e);
+    if (seq === runsSeq) storageProblem('Prove non lette', e);
+  }
 }
 
 // Il dettaglio di una prova: riepilogo, impostazioni, una riga per nota e tutti i tasti premuti.
@@ -1816,25 +1924,53 @@ function showRun(L) {
 }
 
 // All'apertura il registro in pagina riparte vuoto: ci si rimettono le righe dell'ultima prova (sotto quelle nuove, con un'intestazione), così si vede anche cosa è successo prima.
-function restoreLog() {
-  const L = runsAll.length ? runsAll[0].run : null;
+async function restoreLog() {
+  let L = null;
+  try { const d = (await RunDB.page({ offset: 0, limit: 1 }))[0]; L = d ? await RunDB.get(d.id) : null; }
+  catch (e) { console.error('[RUNS] registro dell\'ultima prova non letto', e); }
   if (!L || !L.log.length) return;
   const box = $('log');
   box.appendChild(document.createTextNode(`--- registro dell'ultima prova (${when(L.at)}) ---\n`));
   L.log.slice().reverse().forEach((line) => box.appendChild(document.createTextNode(line + '\n')));
 }
 
-// «Dove sbagli di più»: statistiche per nota su tutte le prove con dettaglio dello spartito scelto, nella modalità scelta (T.noteStats).
+// «Dove sbagli di più»: statistiche per nota su tutte le prove con dettaglio dello spartito scelto, nella modalità scelta, accumulate una prova alla volta dall'archivio (T.noteStatsAcc, a cursore: in memoria non c'è mai più di una prova). Il risultato resta in cache finché l'archivio non cambia (RunDB.version).
 //TODO: le prove sono unite a qualunque BPM e a qualunque versione dello spartito (le note si riconoscono da battito e altezze): un errore a 40 BPM pesa come uno a 120
 const KIND_IT = { missed: 'note mancate', late: 'note in ritardo', early: 'note in anticipo', short: 'note lasciate troppo presto', wrong: 'tasti sbagliati' };
 const TREND_IT = { better: ['↘ meglio', 'st-ok'], worse: ['↗ peggio', 'st-bad'], same: ['→ uguale', ''] };
-function renderWeak() {
-  const box = $('weak'); box.innerHTML = '';
+let weakSeq = 0, weakCache = new Map(), weakVersion = 0;
+function weakStats(name, m) {
+  if (weakVersion !== RunDB.version) { weakCache.clear(); weakVersion = RunDB.version; }
+  const key = `${name}|${m}`;
+  if (weakCache.has(key)) return weakCache.get(key);
+  const entry = { done: false, promise: null };
+  weakCache.set(key, entry);
+  entry.promise = (async () => {
+    const t0 = performance.now(), acc = T.noteStatsAcc(name, m);
+    await RunDB.scan(name, m, acc.add);
+    const newest = (await RunDB.page({ score: name, offset: 0, limit: 1 }))[0];
+    const out = { st: acc.result(), bpb: newest ? newest.beatsPerBar : 4 };
+    entry.done = true;
+    console.log(`[TIMING] statistiche ${Math.round(performance.now() - t0)} ms (${out.st.runs} prove)`);
+    return out;
+  })();
+  entry.promise.catch(() => { if (weakCache.get(key) === entry) weakCache.delete(key); });
+  return entry;
+}
+async function renderWeak() {
+  const seq = ++weakSeq, box = $('weak');
   const name = SPARTITI[Number($('exercise').value)].name, m = $('mode').value;
   const mt = m === 'timed' ? 'a tempo' : 'aspetta';
   const p = (text, cls) => { const e = document.createElement('p'); e.textContent = text; e.className = cls || 'weakline'; box.appendChild(e); return e; };
+  const entry = weakStats(name, m);
+  if (!entry.done) { box.innerHTML = ''; p('Dove sbagli di più', 'weaktitle'); p('Calcolo delle statistiche…', 'weakline lastmeta'); }
+  let res;
+  try { res = await entry.promise; }
+  catch (e) { console.error('[RUNS] statistiche non calcolate', e); if (seq === weakSeq) { box.innerHTML = ''; p('Dove sbagli di più', 'weaktitle'); p('Statistiche non disponibili: ' + e.message); } return; }
+  if (seq !== weakSeq) return;
+  box.innerHTML = '';
   p('Dove sbagli di più', 'weaktitle');
-  const st = T.noteStats(runsAll.map((x) => x.run), name, m);
+  const { st, bpb } = res;
   if (!st.runs) { p(`Nessuna prova «${mt}» con dettaglio su questo spartito: dopo la prossima qui vedi le note su cui sbagli, l'errore più comune e come cambia nel tempo.`); return; }
   const totalErr = Object.values(st.kinds).reduce((a, b) => a + b, 0);
   p(`Calcolato su ${st.runs} ${st.runs === 1 ? 'prova' : 'prove'} «${mt}» di questo spartito.`, 'weakline lastmeta');
@@ -1843,7 +1979,6 @@ function renderWeak() {
   if (st.pairs.length) p('Scambi più frequenti: ' + st.pairs.slice(0, 3).map((x) => `${T.noteName(x.played)} al posto di ${T.noteName(x.expected)} (×${x.count})`).join(', ') + '.');
   const hard = st.bars.filter((b) => b.errors > 0).slice(0, 3);
   if (hard.length) p('Battute più difficili: ' + hard.map((b) => `${b.bar} (${Math.round(100 * b.rate)}% di errori)`).join(', ') + '.');
-  const bpb = (runsAll.find((x) => x.run.score === name) || { run: { beatsPerBar: 4 } }).run.beatsPerBar;
   const names = (ms) => ms.map(T.noteName).join(', ');
   const rows = st.notes.filter((n) => n.errors > 0).slice(0, 8).map((n) => {
     const what = [];

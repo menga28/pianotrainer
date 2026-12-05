@@ -1434,6 +1434,23 @@ const at = (i) => 10000 + targets[i].beat * 1000;
     assert.strictEqual(bad((l) => { l.log = ['x'.repeat(1000)]; }).log[0].length, T.RUN_MAX.line);
     assert.deepStrictEqual(Object.keys(T.emptyProgress()).sort(), ['deleted', 'history', 'records', 'version']);
   }
+
+  // runDigest: il riepilogo di una prova per elenco e statistiche (senza tasti, registro e impostazioni): id = runId, tutto il resto è la prova stessa
+  {
+    const d = T.runDigest(L());
+    assert.deepStrictEqual(Object.keys(d).sort(), ['at', 'beatsPerBar', 'bpm', 'fromBeat', 'id', 'mode', 'notes', 'percent', 'score', 'stars']);
+    assert.strictEqual(d.id, T.runId(L()));
+    assert.deepStrictEqual(d.notes, L().notes);
+    assert.deepStrictEqual([d.score, d.mode, d.percent, d.stars, d.bpm, d.at, d.fromBeat, d.beatsPerBar], ['Scala di C', 'timed', 80, 1, 60, '2026-12-04T10:00:00.000Z', 0, 4]);
+    assert.deepStrictEqual(T.runDigest(JSON.parse(JSON.stringify(d))), d);
+    assert.deepStrictEqual(T.runDigest(L({ bpm: null, mode: 'wait' })).bpm, null);
+    // le note del riepilogo sono una copia: cambiarle non tocca la prova
+    const run = L(); const dd = T.runDigest(run); dd.notes[0].status = 'missed'; dd.notes[0].midis.push(1);
+    assert.strictEqual(run.notes[0].status, 'ok'); assert.strictEqual(run.notes[0].midis.length, L().notes[0].midis.length);
+    // una prova non valida non ha riepilogo
+    assert.strictEqual(T.runDigest(null), null);
+    assert.strictEqual(T.runDigest({ score: 'x' }), null);
+  }
 }
 
 // --- note su cui si sbaglia di più, dal dettaglio di tutte le prove
@@ -1496,6 +1513,39 @@ const at = (i) => 10000 + targets[i].beat * 1000;
     assert.strictEqual(by(64).trend, 'same');
     assert.strictEqual(T.noteStats(runs.slice(0, 5), 'S', 'timed').notes[0].trend, null); // 5 prove: nessuna «precedente» sufficiente
     assert.strictEqual(T.noteStats(runs.slice(0, 7), 'S', 'timed').notes[0].trend, null); // 5 recenti + 2 precedenti: troppo poche
+  }
+
+  // noteStatsAcc: stesse statistiche accumulate una prova alla volta (in ordine di data), senza tenere le prove in memoria; stesso risultato di noteStats
+  {
+    let seed = 12345;
+    const rnd = () => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return seed / 4294967296; };
+    const STAT = ['ok', 'ok', 'ok', 'early', 'late', 'short', 'missed', 'pending'];
+    const rndRun = (d) => {
+      const notes = [0, 1, 2, 3, 4].map((i) => {
+        const status = STAT[Math.floor(rnd() * STAT.length)], wrong = rnd() < 0.3 ? [60 + Math.floor(rnd() * 5)] : [];
+        return N(i, i * 0.5, 60 + (i % 3) * 2, status, status === 'missed' || status === 'pending' ? null : Math.round(rnd() * 200 - 100), wrong);
+      });
+      if (rnd() < 0.3) notes.push({ i: 5, beat: 3, midis: [48, 52, 55], status: 'late', offsetMs: 40, wrong: [60, 61] });
+      return R(d, notes, { mode: rnd() < 0.8 ? 'timed' : 'wait', score: rnd() < 0.85 ? 'S' : 'Altro', beatsPerBar: rnd() < 0.5 ? 2 : 4 });
+    };
+    const runs = Array.from({ length: 60 }, (_, d) => rndRun(d));
+    for (const [score, mode] of [['S', 'timed'], ['S', 'wait'], ['S', undefined], ['Altro', 'timed'], ['Nessuno', 'timed']]) {
+      const acc = T.noteStatsAcc(score, mode);
+      runs.forEach((r) => acc.add(r));
+      assert.deepStrictEqual(acc.result(), T.noteStats(runs, score, mode), `${score}/${mode}`);
+      assert.deepStrictEqual(acc.result(), acc.result()); // result si può chiamare più volte
+    }
+    // risultato parziale a ogni passo = noteStats sulle prove viste finora (compreso l'andamento, che cambia con il numero di prove)
+    const acc = T.noteStatsAcc('S', 'timed'), seen = [];
+    for (const r of runs) { acc.add(r); seen.push(r); assert.deepStrictEqual(acc.result(), T.noteStats(seen, 'S', 'timed')); }
+    // ingresso non valido ignorato; nessuna prova = struttura vuota
+    const e = T.noteStatsAcc('S', 'timed'); e.add(null); e.add({ score: 'S', mode: 'timed' });
+    assert.deepStrictEqual(e.result(), EMPTY);
+    // l'andamento regge con migliaia di prove (solo le ultime 5 contro tutte le precedenti)
+    const many = Array.from({ length: 3000 }, (_, d) => R(d, [N(0, 0, 60, d < 2990 ? 'missed' : 'ok', d < 2990 ? null : 0)]));
+    const big = T.noteStatsAcc('S', 'timed'); many.forEach((r) => big.add(r));
+    assert.deepStrictEqual(big.result(), T.noteStats(many, 'S', 'timed'));
+    assert.strictEqual(big.result().notes[0].trend, 'better');
   }
 }
 
