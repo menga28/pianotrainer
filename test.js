@@ -2180,4 +2180,503 @@ const at = (i) => 10000 + targets[i].beat * 1000;
   fs.readdirSync(path.join(__dirname, 'spartiti')).filter((f) => f.endsWith('.musicxml')).forEach((f) => assert.ok(used.has('spartiti/' + f), `spartiti/${f} non è in SPARTITI`));
 }
 
+// --- loop su un intervallo di battute: fine intervallo (toBeat, esclusivo), giri, riavvio
+{
+  const bars = [0, 2, 4, 6], total = 8; // le battute di SRC; targets a 0 1 1.5 | 2 2.5 3 3.5 | 4 5 | 6 6.5 7
+  // intervallo: normalizzato in interi tra 1 e il numero di battute, con da <= a (un trascinamento all'indietro si inverte); «a» mancante = fino in fondo
+  assert.deepStrictEqual(T.normalizeRange(2, 3, 4), { from: 2, to: 3 });
+  assert.deepStrictEqual(T.normalizeRange(3, 2, 4), { from: 2, to: 3 }, 'trascinamento all\'indietro');
+  assert.deepStrictEqual(T.normalizeRange(0, 99, 4), { from: 1, to: 4 }, 'fuori misura');
+  assert.deepStrictEqual(T.normalizeRange(2.7, 3.2, 4), { from: 2, to: 3 }, 'decimali per difetto');
+  assert.deepStrictEqual(T.normalizeRange(NaN, NaN, 4), { from: 1, to: 4 }, 'campi vuoti: tutto');
+  assert.deepStrictEqual(T.normalizeRange(3, undefined, 4), { from: 3, to: 4 }, 'senza fine: fino in fondo');
+  assert.deepStrictEqual(T.normalizeRange(2, 2, 4), { from: 2, to: 2 }, 'una sola battuta');
+  assert.deepStrictEqual(T.normalizeRange(2, 3, 0), { from: 1, to: 1 }, 'nessuna battuta');
+  // fine dell'intervallo in battiti: l'inizio della battuta dopo l'ultima scelta, o la fine del brano
+  assert.strictEqual(T.endBeatOfBar(bars, total, 1), bars[1]);
+  assert.strictEqual(T.endBeatOfBar(bars, total, 3), bars[3]);
+  assert.strictEqual(T.endBeatOfBar(bars, total, 4), total, 'ultima battuta = fine del brano');
+  assert.strictEqual(T.endBeatOfBar(bars, total, 99), total);
+  assert.strictEqual(T.endBeatOfBar(bars, total, NaN), total);
+  assert.strictEqual(T.endBeatOfBar([], total, 1), total);
+
+  const from = T.beatOfBar(bars, 2), to = T.endBeatOfBar(bars, total, 3); // battute 2-3: battiti 2 .. 6
+  const inRange = (t) => t.beat >= from && t.beat < to;
+  const idxIn = targets.map((t, i) => (inRange(t) ? i : -1)).filter((i) => i >= 0);
+  assert.deepStrictEqual(idxIn.map((i) => targets[i].beat), [2, 2.5, 3, 3.5, 4, 5]);
+  const lastIn = idxIn[idxIn.length - 1];
+
+  // aspetta: le note oltre la fine non sono pending (non si chiedono e non contano), come quelle prima dell'inizio
+  {
+    const w = new T.WaitSession(targets, { fromBeat: from, toBeat: to });
+    assert.deepStrictEqual(w.results.map((r) => r.status), targets.map((t) => (inRange(t) ? 'pending' : 'skipped')));
+    assert.strictEqual(w.toBeat, to);
+    assert.strictEqual(w.index, idxIn[0]);
+    idxIn.slice(0, -1).forEach((i) => { assert.strictEqual(w.press(targets[i].midi).type, 'ok'); assert.strictEqual(w.finished, false); });
+    assert.strictEqual(w.press(targets[lastIn].midi).type, 'ok');
+    assert.ok(w.finished, 'finito all\'ultima nota dell\'intervallo, senza chiedere quelle dopo');
+    assert.strictEqual(w.press(targets[lastIn + 1].midi).type, 'extra', 'la nota oltre la fine non è attesa');
+    const s = T.summary(w);
+    assert.deepStrictEqual([s.total, s.ok, s.skipped, s.pending], [idxIn.length, idxIn.length, targets.length - idxIn.length, 0]);
+    assert.deepStrictEqual(T.grade(s, 'wait'), { percent: 100, stars: 3 });
+    // senza toBeat nulla cambia (tutto il resto del brano si chiede)
+    assert.strictEqual(new T.WaitSession(targets, { fromBeat: from }).results.filter((r) => r.status === 'pending').length, targets.filter((t) => t.beat >= from).length);
+    // la guida sulla tastiera non propone note oltre la fine
+    const w2 = new T.WaitSession(targets, { fromBeat: from, toBeat: to });
+    idxIn.slice(0, -1).forEach((i) => w2.press(targets[i].midi));
+    assert.deepStrictEqual(T.keyGuide(w2.targets, w2.results, null, 0), { now: [targets[lastIn].midi], next: [] });
+  }
+
+  // a tempo: la nota oltre la fine non diventa mai «mancata» e l'intervallo finisce con la sua ultima nota
+  {
+    const ts = new T.TimedSession(targets, { bpm: 60, startMs: 10000, tolMs: 100, fromBeat: from, toBeat: to });
+    assert.strictEqual(ts.goMs, 10000 + from * 1000);
+    assert.strictEqual(ts.tick(10000 + 60000), true, 'molto dopo: le note dell\'intervallo non suonate sono mancate');
+    assert.deepStrictEqual(ts.results.map((r) => r.status), targets.map((t) => (inRange(t) ? 'missed' : 'skipped')));
+    assert.ok(ts.finished);
+    const t2 = new T.TimedSession(targets, { bpm: 60, startMs: 10000, tolMs: 100, fromBeat: from, toBeat: to });
+    idxIn.forEach((i) => assert.strictEqual(t2.press(targets[i].midi, t2.timeOf(i) + 20).type, 'ok'));
+    t2.tick(t2.timeOf(lastIn) + 1000); // l'ultima nota va tenuta (HOLD_MIN_BEATS = 1)
+    assert.ok(t2.finished, 'finita con l\'ultima nota dell\'intervallo');
+    t2.tick(t2.timeOf(lastIn) + 5000);
+    assert.strictEqual(t2.results.filter((r) => r.status === 'missed').length, 0, 'nessuna nota oltre la fine «mancata»');
+    const s = T.summary(t2);
+    assert.deepStrictEqual([s.total, s.ok, s.missed], [idxIn.length, idxIn.length, 0]);
+    assert.deepStrictEqual(T.grade(s, 'timed'), { percent: 100, stars: 3 });
+  }
+
+  // l'ultima nota dell'intervallo scade a metà della sua durata, non a metà strada dalla nota che c'è dopo l'intervallo
+  {
+    const tg = T.buildTargets(T.parseExercise('c4/q d4/q | e4/q r/h | g4/q a4/q')); // e4 al battito 2, poi una pausa di 2 battiti, g4 al battito 5
+    const e = tg.findIndex((t) => t.beat === 2);
+    assert.ok(tg[e + 1].beat - tg[e].beat > tg[e].beats);
+    const cut = new T.TimedSession(tg, { bpm: 60, startMs: 0, tolMs: 100, toBeat: 3 }), whole = new T.TimedSession(tg, { bpm: 60, startMs: 0, tolMs: 100 });
+    assert.strictEqual(cut._expireMs(e), Math.max(100, 0.5 * tg[e].beats * 1000));
+    assert.strictEqual(whole._expireMs(e), Math.max(100, 0.5 * (tg[e + 1].beat - tg[e].beat) * 1000), 'senza toBeat come prima');
+    cut.tick(cut.timeOf(e) + cut._expireMs(e) + 1);
+    assert.strictEqual(cut.results[e].status, 'missed');
+    assert.strictEqual(cut.results[e + 1].status, 'skipped');
+  }
+
+  // fine del giro: expireAll segna mancate le note ancora in attesa (e chiude le tenute) senza toccare le altre
+  {
+    const ts = new T.TimedSession(targets, { bpm: 60, startMs: 0, tolMs: 100, fromBeat: from, toBeat: to });
+    ts.press(targets[idxIn[0]].midi, ts.timeOf(idxIn[0]));
+    assert.strictEqual(ts.expireAll(), true);
+    assert.deepStrictEqual(ts.results.map((r) => r.status), targets.map((t, i) => (!inRange(t) ? 'skipped' : i === idxIn[0] ? 'ok' : 'missed')));
+    assert.ok(ts.finished);
+    assert.strictEqual(ts.expireAll(), false, 'già chiuso: nessun cambiamento');
+  }
+
+  // tenuta dell'ultima nota: l'ultimo bersaglio dell'intervallo è una minima, il giro non finisce finché non è tenuta
+  {
+    const hold = T.buildTargets(T.parseExercise('c4/q d4/q | e4/h | f4/h g4/h')); // c 0, d 1, e 2 (2 battiti), f 4, g 6
+    const mk = () => new T.TimedSession(hold, { bpm: 60, startMs: 0, tolMs: 100, fromBeat: 0, toBeat: 4 });
+    const ts = mk();
+    assert.deepStrictEqual(ts.results.map((r) => r.status), ['pending', 'pending', 'pending', 'skipped', 'skipped']);
+    ts.press(hold[0].midi, 0); ts.press(hold[1].midi, 1000); ts.press(hold[2].midi, 2000);
+    assert.strictEqual(ts.finished, false, 'la minima va ancora tenuta');
+    assert.strictEqual(ts.release(hold[2].midi, 2200).type, 'short', 'lasciata presto: rilasciata troppo presto');
+    assert.ok(ts.finished);
+    const ts2 = mk();
+    ts2.press(hold[0].midi, 0); ts2.press(hold[1].midi, 1000); ts2.press(hold[2].midi, 2000);
+    ts2.tick(2000 + T.HOLD_FRACTION * 2000 + 1);
+    assert.ok(ts2.finished);
+    assert.strictEqual(ts2.results[2].status, 'ok');
+    // se il giro scade con la nota ancora tenuta, expireAll chiude anche la tenuta (non resta in sospeso)
+    const ts3 = mk();
+    ts3.press(hold[0].midi, 0); ts3.press(hold[1].midi, 1000); ts3.press(hold[2].midi, 2000);
+    ts3.expireAll();
+    assert.ok(ts3.finished);
+  }
+
+  // riavvio del giro: una nuova sessione sullo stesso intervallo riparte da zero (colori e punteggio azzerati)
+  {
+    const mk = () => new T.WaitSession(targets, { fromBeat: from, toBeat: to });
+    const a = mk();
+    a.press(60); // nota sbagliata nel giro
+    idxIn.forEach((i) => a.press(targets[i].midi));
+    assert.ok(a.finished && T.summary(a).wrong === 1);
+    const b = mk();
+    assert.ok(!b.finished);
+    assert.strictEqual(T.summary(b).wrong, 0);
+    assert.strictEqual(b.results.filter((r) => r.status === 'pending').length, idxIn.length);
+    assert.ok(b.results.every((r) => r.wrong.length === 0 && r.offsetMs === null));
+  }
+
+  // il gesto di ripartenza dalla pianola (primo e ultimo tasto) è indipendente dall'intervallo: i due tasti non arrivano alla sessione e una nuova sessione riparte da zero
+  {
+    const k = T.restartKeys(49), g = new T.RestartGesture(k);
+    assert.strictEqual(g.press(k.low, 0), 'first');
+    assert.strictEqual(g.press(k.high, 100), 'done');
+    assert.strictEqual(T.restartAvailable(targets, 49), true);
+    const w = new T.WaitSession(targets, { fromBeat: from, toBeat: to });
+    w.press(targets[idxIn[0]].midi);
+    const again = new T.WaitSession(targets, { fromBeat: from, toBeat: to }); // quello che fa start() dopo il gesto
+    assert.strictEqual(again.index, idxIn[0]);
+    assert.strictEqual(T.summary(again).ok, 0);
+  }
+
+  // partenza con la prima nota: quella dell'intervallo; nessuna nota nell'intervallo = non parte
+  {
+    assert.strictEqual(T.startsOn(null, targets, targets[idxIn[0]].midi, from, to), true);
+    assert.deepStrictEqual(T.firstGroup(targets, from, to).map((t) => t.beat), [2]);
+    assert.deepStrictEqual(T.firstGroup(targets, 7, 7), [], 'intervallo vuoto');
+    assert.deepStrictEqual(T.firstGroup(targets, 5.5, 6), [], 'nessuna nota tra 5,5 e 6');
+    assert.strictEqual(T.startsOn(null, targets, targets[0].midi, 5.5, 6), false);
+    assert.deepStrictEqual(T.firstGroup(targets, from).map((t) => t.beat), [2], 'senza fine come prima');
+    // a prova finita (il giro è chiuso) la prima nota riparte
+    const w = new T.WaitSession(targets, { fromBeat: from, toBeat: to });
+    idxIn.forEach((i) => w.press(targets[i].midi));
+    assert.strictEqual(T.startsOn(w, targets, targets[idxIn[0]].midi, from, to), true);
+  }
+}
+
+// --- giri a tempo: i giri si susseguono sull'orologio, con una conta all'inizio e un respiro (gapBeats, 0 = senza pausa) tra un giro e l'altro
+{
+  const p = { firstMs: 5000, beatMs: 500, countBeats: 4, gapBeats: 1, fromBeat: 2, toBeat: 6 }; // 4 battiti per giro
+  const L = p.toBeat - p.fromBeat;
+  // giro 0: la conta (4 battiti) poi «Via!» a goMs; il giro dura L battiti; il giro n+1 parte dopo L + gap battiti dal precedente
+  const t0 = T.lapTiming(0, p), t1 = T.lapTiming(1, p), t2 = T.lapTiming(2, p);
+  assert.strictEqual(t0.goMs, p.firstMs + p.countBeats * p.beatMs);
+  assert.strictEqual(t0.startMs, t0.goMs - p.fromBeat * p.beatMs, 'startMs = istante del battito 0, come nella sessione');
+  assert.strictEqual(t0.endMs, t0.goMs + L * p.beatMs);
+  assert.strictEqual(t0.cueFirstMs, p.firstMs); assert.strictEqual(t0.cueBeats, p.countBeats);
+  assert.strictEqual(t1.goMs, t0.endMs + p.gapBeats * p.beatMs);
+  assert.strictEqual(t2.goMs - t1.goMs, (L + p.gapBeats) * p.beatMs, 'passo costante tra i giri');
+  assert.strictEqual(t1.cueBeats, p.gapBeats); assert.strictEqual(t1.cueFirstMs, t0.endMs, 'il respiro comincia appena finito l\'intervallo');
+  assert.strictEqual(t1.cueFirstMs + t1.cueBeats * p.beatMs, t1.goMs);
+  // senza respiro il giro dopo parte esattamente alla fine del precedente e non c'è conta
+  const q = { ...p, gapBeats: 0 }, u0 = T.lapTiming(0, q), u1 = T.lapTiming(1, q);
+  assert.strictEqual(u1.goMs, u0.endMs); assert.strictEqual(u1.cueBeats, 0);
+  // la sessione di un giro, costruita con startMs del giro, ha goMs uguale a quello del giro
+  const targetsL = T.buildTargets(T.parseExercise('c4/q d4/q | e4/q f4/q | g4/q a4/q | b4/q c5/q'));
+  [0, 1, 5].forEach((n) => {
+    const t = T.lapTiming(n, p), ts = new T.TimedSession(targetsL, { bpm: 120, startMs: t.startMs, tolMs: 100, fromBeat: p.fromBeat, toBeat: p.toBeat });
+    assert.strictEqual(ts.goMs, t.goMs);
+    assert.strictEqual(ts.timeOf(targetsL.findIndex((x) => x.beat === p.fromBeat)), t.goMs, 'la prima nota del giro è attesa al «Via!»');
+  });
+  // quale giro è in corso: fino alla fine dell'intervallo il giro n, poi (respiro compreso) il giro n+1
+  assert.strictEqual(T.lapAt(0, p), 0, 'prima della conta: giro 0');
+  assert.strictEqual(T.lapAt(t0.goMs, p), 0);
+  assert.strictEqual(T.lapAt(t0.endMs - 1, p), 0);
+  assert.strictEqual(T.lapAt(t0.endMs, p), 1, 'allo scadere dell\'intervallo comincia il respiro del giro 1');
+  assert.strictEqual(T.lapAt(t1.goMs - 1, p), 1);
+  assert.strictEqual(T.lapAt(t1.endMs - 1, p), 1);
+  assert.strictEqual(T.lapAt(t1.endMs, p), 2);
+  assert.strictEqual(T.lapAt(t2.goMs, p), 2);
+  for (let n = 0; n < 6; n++) {
+    const t = T.lapTiming(n, p), e = T.lapTiming(n, q);
+    assert.strictEqual(T.lapAt(t.goMs + 1, p), n);
+    assert.strictEqual(T.lapAt(t.endMs - 1, p), n);
+    assert.strictEqual(T.lapAt(e.goMs + 1, q), n);
+    assert.strictEqual(T.lapAt(e.endMs - 1, q), n);
+  }
+  // click del metronomo e della conta per giro: k = battiti dal primo click, tipo e accento (primo battito della battuta)
+  const bpb = 2, c0 = T.lapClicks(0, p, bpb), c1 = T.lapClicks(1, p, bpb);
+  assert.deepStrictEqual(c0.filter((c) => c.kind === 'cue').map((c) => c.k), [0, 1, 2, 3]);
+  assert.deepStrictEqual(c0.filter((c) => c.kind === 'via').map((c) => c.k), [4], '«Via!» alla partenza');
+  const clicks0 = c0.filter((c) => c.kind === 'click');
+  assert.deepStrictEqual(clicks0.map((c) => c.k), [4, 5, 6, 7], 'un click per battito dell\'intervallo, dal «Via!»');
+  assert.deepStrictEqual(clicks0.map((c) => c.accent), [2, 3, 4, 5].map((b) => b % bpb === 0), 'accento sul primo battito della battuta');
+  assert.deepStrictEqual(c1.filter((c) => c.kind === 'cue').map((c) => c.k), [8], 'respiro di 1 battito');
+  assert.deepStrictEqual(c1.filter((c) => c.kind === 'via').map((c) => c.k), [9]);
+  assert.deepStrictEqual(c1.filter((c) => c.kind === 'click').map((c) => c.k), [9, 10, 11, 12]);
+  // ogni segnale cade sull'istante del suo battito: coerenza con lapTiming
+  assert.strictEqual(p.firstMs + c1.find((c) => c.kind === 'via').k * p.beatMs, t1.goMs);
+  assert.strictEqual(p.firstMs + c1.find((c) => c.kind === 'cue').k * p.beatMs, t1.cueFirstMs);
+  assert.deepStrictEqual(T.lapClicks(1, q, bpb).filter((c) => c.kind !== 'click'), [], 'senza respiro nessun segnale tra i giri');
+  assert.deepStrictEqual(T.lapClicks(1, q, bpb).map((c) => c.k), [8, 9, 10, 11], 'il giro 1 senza respiro inizia dove finisce il giro 0');
+  // la conta del giro 0 è quella di countInCue
+  c0.filter((c) => c.kind !== 'click').forEach((c) => assert.deepStrictEqual({ freq: c.freq, dur: c.dur }, T.countInCue(c.k, p.countBeats)));
+
+  // punteggi dei giri
+  assert.deepStrictEqual(T.loopSummary([]), { laps: 0, best: null, last: null, mean: null });
+  assert.deepStrictEqual(T.loopSummary([80]), { laps: 1, best: 80, last: 80, mean: 80 });
+  const ps = [70, 100, 85];
+  assert.deepStrictEqual(T.loopSummary(ps), { laps: 3, best: Math.max(...ps), last: 85, mean: Math.round(ps.reduce((a, b) => a + b, 0) / ps.length) });
+}
+
+// --- impostazioni dell'intervallo, di «Ripeti» e della modalità informazioni
+{
+  const ok = { fromBar: 2, toBar: 5, loop: true, loopGap: 2, info: true };
+  assert.deepStrictEqual(T.sanitizeSettings(JSON.stringify(ok)), ok, 'round-trip');
+  assert.deepStrictEqual(T.sanitizeSettings(JSON.stringify({ fromBar: 3 })), { fromBar: 3 }, 'solo l\'inizio');
+  [[1, true], [999, true], [0, false], [1000, false], [2.5, false], ['3', false], [-1, false], [null, false]].forEach(([v, keep]) => {
+    assert.strictEqual('fromBar' in T.sanitizeSettings(JSON.stringify({ fromBar: v })), keep, 'fromBar ' + v);
+    assert.strictEqual('toBar' in T.sanitizeSettings(JSON.stringify({ toBar: v })), keep, 'toBar ' + v);
+  });
+  [[0, true], [4, true], [-1, false], [5, false], [1.5, false], ['1', false]].forEach(([v, keep]) => assert.strictEqual('loopGap' in T.sanitizeSettings(JSON.stringify({ loopGap: v })), keep, 'loopGap ' + v));
+  assert.strictEqual('toBar' in T.sanitizeSettings(JSON.stringify({ fromBar: 5, toBar: 3 })), false, 'fine prima dell\'inizio: scartata');
+  assert.strictEqual(T.sanitizeSettings(JSON.stringify({ fromBar: 5, toBar: 3 })).fromBar, 5);
+  assert.strictEqual(T.sanitizeSettings(JSON.stringify({ toBar: 3 })).toBar, 3, 'senza inizio la fine si tiene');
+  ['loop', 'info'].forEach((k) => {
+    assert.strictEqual(T.sanitizeSettings(JSON.stringify({ [k]: false }))[k], false);
+    assert.strictEqual(k in T.sanitizeSettings(JSON.stringify({ [k]: 'sì' })), false);
+    assert.strictEqual(k in T.sanitizeSettings(JSON.stringify({ [k]: 1 })), false);
+  });
+}
+
+// --- «Più informazioni» sullo spartito: durata, posizione, intervalli, tonalità, grado, accordi, battute, simboli
+{
+  const stripOct = (n) => n.replace(/-?\d+$/, '');
+  const SYL = { Do: 0, Re: 2, Mi: 4, Fa: 5, Sol: 7, La: 9, Si: 11 };
+  const mod12 = (x) => ((x % 12) + 12) % 12;
+  const pcOfName = (n) => mod12(SYL[n.replace(/[♯♭]/, '')] + (n.includes('♯') ? 1 : n.includes('♭') ? -1 : 0)); // il nome di una tonalità in classe di altezza (0-11), indipendente da NAMES_IT
+  const tonicOfMajor = (f) => { let pc = 0; for (let i = 0; i < Math.abs(f); i++) pc = mod12(pc + (f > 0 ? 7 : 5)); return pc; }; // giro delle quinte: un diesis = quinta su, un bemolle = quarta su
+
+  // durata: figura e punti dai battiti
+  T.DURATIONS.forEach((d) => {
+    assert.deepStrictEqual([T.durationName(d.beats).figure, T.durationName(d.beats).dots, T.durationName(d.beats).text], [d.nameIt, 0, d.nameIt]);
+    const p = T.durationName(d.beats * 1.5), pp = T.durationName(d.beats * 1.75);
+    assert.deepStrictEqual([p.figure, p.dots, p.text], [d.nameIt, 1, d.nameIt + ' puntata']);
+    assert.deepStrictEqual([pp.figure, pp.dots, pp.text], [d.nameIt, 2, d.nameIt + ' con doppio punto']);
+  });
+  assert.strictEqual(T.durationName(1 / 3).figure, null, 'terzine e altro: nessuna figura inventata');
+  assert.ok(/battit/.test(T.durationName(1 / 3).text));
+  assert.strictEqual(T.durationName(5).figure, null, '5 battiti = semibreve legata a una semiminima: nessuna figura sola');
+  Object.entries({ 1: '1 battito', 2: '2 battiti', 4: '4 battiti', 0.5: '½ battito', 0.25: '¼ di battito', 0.75: '¾ di battito', 1.5: '1½ battiti', 2.5: '2½ battiti' }).forEach(([b, txt]) => assert.strictEqual(T.beatsText(Number(b)), txt));
+  assert.strictEqual(T.beatsText(1 / 3), '0,33 battiti');
+
+  // posizione: battuta (da 1) e battito nella battuta (da 1, anche frazionario)
+  {
+    const bars = [0, 2, 4, 7], at = (b) => T.beatPosition(b, bars);
+    assert.deepStrictEqual([at(0).bar, at(0).beat], [1, 1]);
+    assert.deepStrictEqual([at(1.5).bar, at(1.5).beat], [1, 2.5]);
+    assert.deepStrictEqual([at(2).bar, at(2).beat], [2, 1]);
+    assert.deepStrictEqual([at(6.5).bar, at(6.5).beat], [3, 3.5]);
+    assert.deepStrictEqual([at(7).bar, at(7).beat], [4, 1]);
+    assert.strictEqual(at(6.5).text, 'battuta 3, battito 3½');
+    assert.strictEqual(at(0).text, 'battuta 1, battito 1');
+  }
+
+  // intervalli: il numero della parola è la distanza in note della scala (seconda, terza...), la qualità segue i semitoni
+  {
+    const ORD = ['unisono', 'seconda', 'seconda', 'terza', 'terza', 'quarta', 'quarta', 'quinta', 'sesta', 'sesta', 'settima', 'settima', 'ottava'];
+    const QUAL = { minore: [1, 3, 8, 10], maggiore: [2, 4, 9, 11], giusta: [5, 7, 12], aumentata: [6] };
+    for (let s = 0; s <= 12; s++) {
+      const i = T.intervalInfo(s);
+      assert.ok(i.name.startsWith(ORD[s]), `${s}: ${i.name}`);
+      const q = Object.keys(QUAL).find((k) => QUAL[k].includes(s));
+      if (q) assert.ok(i.name.includes(q), `${s}: ${i.name}`);
+      assert.strictEqual(i.semitones, s);
+      assert.strictEqual(T.intervalInfo(-s).semitones, s);
+      assert.strictEqual(T.intervalInfo(-s).name, i.name, 'verso diverso, stesso nome');
+      assert.strictEqual(i.direction, s === 0 ? 'unisono' : 'ascendente');
+      assert.strictEqual(T.intervalInfo(-s).direction, s === 0 ? 'unisono' : 'discendente');
+    }
+    assert.ok(T.intervalInfo(6).name.includes('tritono'));
+    assert.strictEqual(T.intervalInfo(12).octaves, 0);
+    const c = T.intervalInfo(16);
+    assert.deepStrictEqual([c.octaves, c.semitones], [1, 16]);
+    assert.strictEqual(c.name, T.intervalInfo(4).name + " più un'ottava");
+    assert.strictEqual(T.intervalInfo(24).name, '2 ottave');
+    assert.strictEqual(T.intervalInfo(36 + 7).name, T.intervalInfo(7).name + ' più 3 ottave');
+    assert.ok(/3 semitoni/.test(T.intervalInfo(3).text) && /1 semitono(?!i)/.test(T.intervalInfo(1).text), 'singolare e plurale');
+  }
+
+  // tonalità dall'armatura (quinte): tonica, alterazioni nell'ordine giusto, relativa minore
+  for (let f = -7; f <= 7; f++) {
+    const k = T.scoreKeyInfo(f, 'major'), m = T.scoreKeyInfo(f, 'minor');
+    assert.strictEqual(pcOfName(k.tonic), tonicOfMajor(f), 'maggiore con armatura ' + f);
+    assert.strictEqual(k.tonicPc, tonicOfMajor(f));
+    assert.strictEqual(pcOfName(m.tonic), mod12(tonicOfMajor(f) + 9), 'relativa minore con armatura ' + f);
+    assert.deepStrictEqual([k.name, m.name], [k.tonic + ' maggiore', m.tonic + ' minore']);
+    assert.strictEqual(k.accidentals.length, Math.abs(f));
+    assert.strictEqual(k.kind, f > 0 ? 'diesis' : f < 0 ? 'bemolli' : null);
+    // la scala maggiore usa ogni lettera una volta, da quella della tonica: una lettera è alterata nell'armatura se la sua nota nella scala è un semitono sopra (diesis) o sotto (bemolle) quella naturale
+    const LET = Object.keys(SYL), t0 = LET.indexOf(k.tonic.replace(/[♯♭]/, '')), sharps = [], flats = [];
+    [0, 2, 4, 5, 7, 9, 11].forEach((o, i) => {
+      const syl = LET[(t0 + i) % 7], d = mod12(mod12(tonicOfMajor(f) + o) - SYL[syl]);
+      assert.ok([0, 1, 11].includes(d), `${syl} con armatura ${f}`);
+      if (d === 1) sharps.push(syl); else if (d === 11) flats.push(syl);
+    });
+    assert.deepStrictEqual([...(f > 0 ? sharps : flats)].sort(), k.accidentals.slice().sort(), 'alterazioni con armatura ' + f);
+    assert.strictEqual((f > 0 ? flats : sharps).length, 0, 'solo diesis o solo bemolli');
+  }
+  assert.strictEqual(T.scoreKeyInfo(8, 'major'), null);
+  assert.strictEqual(T.scoreKeyInfo(1.5, 'major'), null);
+  assert.strictEqual(T.scoreKeyInfo(undefined, 'major'), null);
+  assert.strictEqual(T.scoreKeyInfo(0).mode, 'major', 'senza modo: maggiore');
+  assert.strictEqual(T.scoreKeyInfo(0, 'none').mode, 'major');
+
+  // grado nella tonalità: maggiore e minore (naturale), in qualunque ottava; fuori scala = nota alterata
+  {
+    const MAJ = [0, 2, 4, 5, 7, 9, 11], MIN = [0, 2, 3, 5, 7, 8, 10], ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+    for (let f = -7; f <= 7; f++) {
+      [['major', MAJ, tonicOfMajor(f)], ['minor', MIN, mod12(tonicOfMajor(f) + 9)]].forEach(([mode, offs, tonic]) => {
+        for (let pc = 0; pc < 12; pc++) {
+          [36, 60, 84].forEach((base) => {
+            const g = T.scaleDegree(base + pc, f, mode), i = offs.indexOf(mod12(pc - tonic));
+            if (i >= 0) assert.deepStrictEqual([g.degree, g.roman, g.inKey], [i + 1, ROMAN[i], true], `${mode} ${f} pc ${pc}`);
+            else assert.deepStrictEqual([g.degree, g.inKey], [null, false], `${mode} ${f} pc ${pc} alterata`);
+            assert.ok(g.text.includes(T.scoreKeyInfo(f, mode).name));
+          });
+        }
+      });
+    }
+    assert.ok(/tonica/.test(T.scaleDegree(60, 0, 'major').text) && /dominante/.test(T.scaleDegree(67, 0, 'major').text) && /sensibile/.test(T.scaleDegree(71, 0, 'major').text));
+    assert.strictEqual(T.scaleDegree(60, undefined, 'major'), null, 'senza armatura nota non si inventa un grado');
+  }
+
+  // nota: nome, ottava (C4 = Do centrale), durata, posizione, mano, dito, intervallo dalla precedente, grado e tasto
+  {
+    const bars = [0, 2, 4], ctx = { prev: { midi: 64 }, fifths: 0, mode: 'major', beatsPerBar: 2, barStarts: bars, keys: 49, finger: '3', clef: 'G' };
+    const t = { midi: 67, midis: [67], beat: 3.5, beats: 0.5, part: 'melody', staff: 1 };
+    const n = T.noteInfo(t, ctx);
+    assert.deepStrictEqual([n.name, n.nameIt, n.letter, n.syllable, n.octave, n.midi], [T.noteName(67), T.noteNameIt(67), 'G', 'Sol', Math.floor(67 / 12) - 1, 67]);
+    assert.strictEqual(n.octave, 4);
+    assert.strictEqual(n.duration.figure, 'croma');
+    assert.deepStrictEqual([n.position.bar, n.position.beat], [2, 2.5]);
+    assert.strictEqual(n.hand, 'destra');
+    assert.strictEqual(n.finger, '3');
+    assert.deepStrictEqual([n.interval.semitones, n.interval.direction, n.interval.name], [3, 'ascendente', T.intervalInfo(3).name]);
+    assert.deepStrictEqual([n.degree.degree, n.degree.roman], [5, 'V']);
+    assert.deepStrictEqual(n.keyPos, T.keyPosition(67, 49));
+    assert.strictEqual(n.black, false);
+    assert.ok(n.title.includes(n.name) && n.title.includes(n.nameIt));
+    const rows = Object.fromEntries(n.rows);
+    ['Nota', 'Durata', 'Posizione', 'Mano', 'Dito', 'Dalla nota precedente', 'Nella tonalità', 'Tasto'].forEach((l) => assert.ok(typeof rows[l] === 'string' && rows[l], 'riga ' + l));
+    assert.ok(rows.Nota.includes('MIDI 67') && rows.Nota.includes('ottava 4'));
+    assert.ok(rows.Posizione.includes(n.position.text));
+    assert.ok(rows.Tasto.includes(`n. ${n.keyPos.index}`));
+    // nota nera, senza precedente, dito, armatura; tasto fuori dalla tastiera
+    const b = T.noteInfo({ midi: 61, midis: [61], beat: 0, beats: 1, part: 'bass', staff: 2 }, { prev: null, beatsPerBar: 2, barStarts: bars, keys: 25 });
+    assert.deepStrictEqual([b.black, b.accidental, b.hand, b.interval, b.degree, b.finger, b.keyPos], [true, '#', 'sinistra', null, null, null, T.keyPosition(61, 25)]);
+    const br = Object.fromEntries(b.rows);
+    assert.ok(/nero/.test(br.Tasto) && !/fuori/.test(br.Tasto), 'C#4 su 25 tasti (da C3) c\'è ed è nero');
+    assert.ok(!('Dito' in br) && !('Nella tonalità' in br), 'senza dito e senza armatura le righe non ci sono');
+    assert.ok(/prima nota/.test(br['Dalla nota precedente']));
+    const far = Object.fromEntries(T.noteInfo({ midi: 36, midis: [36], beat: 0, beats: 1, part: 'bass', staff: 2 }, { beatsPerBar: 2, barStarts: bars, keys: 25 }).rows);
+    assert.ok(/fuori/.test(far.Tasto), 'C2 non c\'è su 25 tasti (da C3)');
+    assert.ok(/nero/.test(T.noteInfo({ midi: 61, midis: [61], beat: 0, beats: 1, part: 'melody', staff: 1 }, { beatsPerBar: 2, barStarts: bars, keys: 49 }).rows.find((r) => r[0] === 'Tasto')[1]));
+    // articolazioni e dinamica, se ci sono
+    const a = T.noteInfo(t, { ...ctx, articulations: ['staccato', 'boh'], dynamic: 'mf' });
+    assert.deepStrictEqual(a.articulations.map((x) => x.id), ['staccato'], 'quelle sconosciute si scartano');
+    assert.strictEqual(a.dynamic.id, 'mf');
+    assert.ok(Object.fromEntries(a.rows).Articolazione && Object.fromEntries(a.rows).Dinamica);
+    assert.strictEqual(T.noteInfo(t, ctx).dynamic, null);
+  }
+
+  // accordi: riconoscimento con rivolti
+  {
+    const rotate = (ms, k) => { let r = ms.slice(); for (let i = 0; i < k; i++) r = [...r.slice(1), r[0] + 12]; return r; };
+    const ROLE = { 0: 'fondamentale', 3: 'terza minore', 4: 'terza maggiore', 7: 'quinta giusta', 10: 'settima minore', 11: 'settima maggiore' };
+    T.CHORD_TYPES.forEach((type) => {
+      for (let pc = 0; pc < 12; pc++) {
+        const ms = T.chordMidis(48 + pc, type.id), a = T.chordAnalysis(ms);
+        assert.deepStrictEqual([a.type, a.root, a.inversion, a.symbol], [type.id, pc, 0, T.chordSymbol(ms)], `${type.id} ${pc}`);
+        assert.strictEqual(a.typeIt, type.nameIt);
+        assert.deepStrictEqual(a.notes.map((n) => n.midi), ms);
+        if (type.intervals.every((i) => i in ROLE)) assert.deepStrictEqual(a.notes.map((n) => n.role), type.intervals.map((i) => ROLE[i]));
+      }
+    });
+    // rivolti (tipi senza ambiguità: sus2/sus4 si scambiano tra loro, aug è simmetrico, il primo rivolto di m7 si legge come accordo di 6: regole in chordAnalyze)
+    ['maj', 'min', 'dim', '7', 'maj7'].forEach((id) => {
+      for (let pc = 0; pc < 12; pc++) {
+        const ms = T.chordMidis(48 + pc, id);
+        for (let k = 1; k < ms.length; k++) {
+          const r = rotate(ms, k), a = T.chordAnalysis(r);
+          assert.deepStrictEqual([a.type, a.root, a.inversion], [id, pc, k], `${id} ${pc} rivolto ${k}`);
+          assert.strictEqual(a.symbol, T.chordSymbol(ms), 'la sigla è quella dello stato fondamentale');
+          assert.strictEqual(a.slash, `${a.symbol}/${T.noteName(r[0]).replace(/-?\d+$/, '')}`);
+          assert.strictEqual(T.chordSymbol(r), a.slash, 'chordSymbol dà la sigla con il basso slash (regole di chordAnalyze)');
+        }
+      }
+    });
+    // ruoli dei tipi aggiunti con gli Accordi: nomi dei gradi come in CHORD_TYPES[].degrees
+    const roles = (id) => T.chordAnalysis(T.chordMidis(48, id)).notes.map((n) => n.role);
+    assert.deepStrictEqual(roles('dim7'), ['fondamentale', 'terza minore', 'quinta diminuita', 'settima diminuita']);
+    assert.deepStrictEqual(roles('add9'), ['fondamentale', 'terza maggiore', 'quinta giusta', 'nona']);
+    assert.deepStrictEqual(roles('6'), ['fondamentale', 'terza maggiore', 'quinta giusta', 'sesta']);
+    assert.ok(T.CHORD_TYPES.every((c) => T.chordAnalysis(T.chordMidis(48, c.id)).notes.every((n) => typeof n.role === 'string')), 'nessun ruolo mancante');
+    assert.strictEqual(T.chordAnalysis([48, 52, 55]).inversionText, 'stato fondamentale');
+    assert.strictEqual(T.chordAnalysis(rotate([48, 52, 55], 1)).inversionText, 'primo rivolto');
+    assert.strictEqual(T.chordAnalysis(rotate([48, 52, 55], 2)).inversionText, 'secondo rivolto');
+    assert.strictEqual(T.chordAnalysis(rotate([48, 52, 55, 58], 3)).inversionText, 'terzo rivolto');
+    assert.strictEqual(T.chordAnalysis([48, 52, 55, 60]).symbol, 'C', 'raddoppio: stessa sigla');
+    assert.strictEqual(T.chordAnalysis([48, 55]), null, 'due note non sono un accordo');
+    assert.strictEqual(T.chordAnalysis([48, 50, 52]), null, 'cluster non riconosciuto');
+    assert.strictEqual(T.chordAnalysis([60]), null);
+    // dettaglio dell'accordo del basso
+    const bars = [0, 2, 4], ctx = { fifths: 0, mode: 'major', beatsPerBar: 2, barStarts: bars, keys: 49 };
+    const d = T.chordDetail({ midis: [48, 52, 55], beat: 2, beats: 2, part: 'bass', staff: 2, chord: true }, ctx);
+    assert.strictEqual(d.symbol, 'C');
+    assert.ok(d.title.includes('C') && d.title.includes('Do maggiore'));
+    const rows = Object.fromEntries(d.rows);
+    assert.ok(rows.Note.includes('C3') && rows.Note.includes('E3') && rows.Note.includes('G3') && rows.Note.includes('Do3'));
+    assert.ok(rows.Tipo.includes('maggiore') && rows.Tipo.includes('stato fondamentale'));
+    assert.ok(rows.Posizione.includes('battuta 2') && rows.Durata.includes('minima') && rows.Mano.includes('sinistra'));
+    assert.ok(rows['Nella tonalità'].includes('I') && rows['Nella tonalità'].includes('tonica'));
+    assert.deepStrictEqual(d.keys.map((k) => k.midi), [48, 52, 55]);
+    const u = T.chordDetail({ midis: [60, 62, 64], beat: 0, beats: 1, part: 'bass', staff: 2, chord: true }, ctx);
+    assert.strictEqual(u.symbol, null);
+    assert.ok(/non riconosciuto|nessuna sigla/.test(Object.fromEntries(u.rows).Tipo));
+  }
+
+  // battuta: numero, battiti, note per mano, intervallo tra la più grave e la più acuta
+  {
+    const bars = [0, 2, 4, 6], tg = targets;
+    const b2 = T.barInfo(tg, bars, 8, 2, { beatsPerBar: 2 });
+    assert.deepStrictEqual([b2.bar, b2.startBeat, b2.endBeat, b2.beats, b2.count], [2, 2, 4, 2, 4]);
+    assert.deepStrictEqual(b2.parts.map((p) => [p.part, p.names]), [['melody', ['G4', 'G4', 'E4', 'C4']]]);
+    assert.deepStrictEqual([b2.low.name, b2.high.name], ['C4', 'G4']);
+    assert.deepStrictEqual(b2.range, T.intervalInfo(67 - 60));
+    const rows = Object.fromEntries(b2.rows);
+    assert.ok(rows.Battiti.includes('2 battiti') && rows.Note.includes('G4') && rows['Estensione'].includes('C4') && rows['Estensione'].includes('G4'));
+    // melodia e basso con accordo
+    const two = T.buildTargets(T.parseExercise('g4/q e4/q | c4/h'), T.parseExercise('c3+e3+g3/h | c3+e3+g3/h'));
+    const c1 = T.barInfo(two, [0, 2], 4, 1, { beatsPerBar: 2 });
+    assert.deepStrictEqual(c1.parts.map((p) => [p.part, p.names]), [['bass', ['C3+E3+G3']], ['melody', ['G4', 'E4']]]);
+    assert.deepStrictEqual([c1.low.midi, c1.high.midi], [48, 67]);
+    assert.deepStrictEqual(c1.range, T.intervalInfo(67 - 48));
+    assert.strictEqual(c1.chords, 1);
+    // battuta senza note da suonare
+    const rest = T.barInfo(T.buildTargets(T.parseExercise('c4/h | r/h')), [0, 2], 4, 2, { beatsPerBar: 2 });
+    assert.deepStrictEqual([rest.count, rest.low, rest.high, rest.range], [0, null, null, null]);
+    assert.ok(Object.fromEntries(rest.rows).Note.includes('pausa'));
+    // ultima battuta: finisce a totalBeats
+    assert.strictEqual(T.barInfo(tg, bars, 8, 4, { beatsPerBar: 2 }).endBeat, 8);
+  }
+
+  // chiave, armatura, tempo
+  {
+    const g = T.symbolInfo('clef', { clef: 'G' }), f = T.symbolInfo('clef', { clef: 'F' });
+    assert.ok(/violino/.test(g.title) && g.text.includes(T.noteName(67)) && /destra/.test(g.text), 'chiave di violino: la riga del Sol sopra il Do centrale (G4)');
+    assert.ok(/basso/.test(f.title) && f.text.includes(T.noteName(53)) && /sinistra/.test(f.text), 'chiave di basso: la riga del Fa sotto il Do centrale (F3)');
+    assert.strictEqual(T.symbolInfo('clef', { clef: 'X' }), null);
+    const k0 = T.symbolInfo('key', { fifths: 0 }), k2 = T.symbolInfo('key', { fifths: 2 }), k3 = T.symbolInfo('key', { fifths: -3 });
+    assert.ok(/nessun/.test(k0.text) && k0.text.includes('Do maggiore') && k0.text.includes('La minore'));
+    assert.ok(k2.title.includes('2') && /diesis/.test(k2.title) && k2.text.includes(T.scoreKeyInfo(2).accidentals.join(', ')) && k2.text.includes('Re maggiore'));
+    assert.ok(/bemolli/.test(k3.title) && k3.text.includes(T.scoreKeyInfo(-3).accidentals.join(', ')) && k3.text.includes('Mi♭ maggiore'));
+    assert.strictEqual(T.symbolInfo('key', { fifths: 9 }), null);
+    const t24 = T.symbolInfo('time', { timeSig: '2/4' }), t68 = T.symbolInfo('time', { timeSig: '6/8' });
+    assert.ok(t24.title.includes('2/4') && t24.text.includes('2 battiti') && t24.text.includes('semiminima'));
+    assert.ok(t68.text.includes('6') && t68.text.includes('croma'));
+    assert.strictEqual(T.symbolInfo('time', { timeSig: 'boh' }), null);
+    assert.strictEqual(T.symbolInfo('boh', {}), null);
+  }
+
+  // dinamiche e articolazioni (se il file le contiene): nome italiano e spiegazione; sconosciute = null
+  {
+    ['pp', 'p', 'mp', 'mf', 'f', 'ff'].forEach((id) => { const d = T.dynamicInfo(id); assert.strictEqual(d.id, id); assert.ok(d.name && d.text); });
+    assert.strictEqual(T.dynamicInfo('MF').id, 'mf', 'maiuscole');
+    const order = ['pp', 'p', 'mp', 'mf', 'f', 'ff'].map((id) => T.dynamicInfo(id).level);
+    assert.deepStrictEqual(order, order.slice().sort((a, b) => a - b), 'dal più piano al più forte');
+    assert.strictEqual(T.dynamicInfo('zz'), null);
+    ['staccato', 'tenuto', 'accent', 'strongaccent', 'staccatissimo'].forEach((id) => { const a = T.articulationInfo(id); assert.strictEqual(a.id, id); assert.ok(a.name && a.text); });
+    assert.strictEqual(T.articulationInfo('Staccato').id, 'staccato');
+    assert.strictEqual(T.articulationInfo('boh'), null);
+    // dinamica in vigore a un battito: l'ultima scritta all'inizio di quel battito o prima (la lista può essere in qualunque ordine); nessuna prima = null
+    const list = [{ at: 4, id: 'p' }, { at: 0, id: 'mf' }, { at: 8, id: 'ff' }];
+    assert.strictEqual(T.dynamicAt(list, 0), 'mf');
+    assert.strictEqual(T.dynamicAt(list, 3.99), 'mf');
+    assert.strictEqual(T.dynamicAt(list, 4), 'p', 'a inizio battuta vale quella nuova');
+    assert.strictEqual(T.dynamicAt(list, 100), 'ff');
+    assert.strictEqual(T.dynamicAt([{ at: 2, id: 'p' }], 1), null, 'prima della prima dinamica nessuna');
+    assert.strictEqual(T.dynamicAt([], 5), null);
+    assert.strictEqual(T.dynamicAt(undefined, 5), null);
+  }
+}
+
 console.log('tutti i test passati');
