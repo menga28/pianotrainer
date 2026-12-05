@@ -1350,13 +1350,13 @@ function rangeText() {
 function idleStatus() { const r = rangeText(); return !targets.length ? 'Carico lo spartito…' : `Suona ${startLabel()} per partire${r ? ' ' + r : ''}, o premi Inizia.`; }
 
 // ---------- Ripartenza da una battuta e intervallo di battute
-// Fascia semitrasparente (ardesia, nessun colore dei tempi) sulle battute fromBar..toBar, un riquadro per riga; con «Ripeti» ha il bordo tratteggiato e un'etichetta. `drag` = intervallo provvisorio {from, to} durante il trascinamento.
+// Fascia semitrasparente (ardesia, nessun colore dei tempi) sulle battute fromBar..toBar, un riquadro per riga; solo se c'è una selezione (o un trascinamento): sull'intero brano non si disegna nulla, nemmeno con «Ripeti». Con «Ripeti» ha il bordo tratteggiato e un'etichetta. `drag` = intervallo provvisorio {from, to} durante il trascinamento.
 function drawStartMark(drag) {
   const svg = $('score').querySelector('svg');
   if (!svg) return;
   svg.querySelectorAll('.startmark').forEach((e) => e.remove());
   const r = drag || { from: fromBar, to: toBar }, loopOn = $('loop').checked;
-  if (!bars || (!drag && !loopOn && T.isFullRange(r.from, r.to, barStarts.length))) return;
+  if (!bars || (!drag && T.isFullRange(r.from, r.to, barStarts.length))) return;
   const groups = [];
   for (let i = r.from - 1; i <= r.to - 1 && bars[i]; i++) {
     const b = bars[i], g = groups[groups.length - 1];
