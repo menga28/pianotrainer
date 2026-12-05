@@ -1028,7 +1028,7 @@
     ['metro', 'sound', 'guide'].forEach((k) => { if (typeof o[k] === 'boolean') out[k] = o[k]; });
     if (KEYBOARD_SIZES.includes(o.keys)) out.keys = o.keys;
     if (typeof o.topic === 'string' && o.topic && o.topic.length <= 40) out.topic = o.topic;
-    if (o.tab === 'pratica' || o.tab === 'teoria') out.tab = o.tab;
+    if (o.tab === 'pratica' || o.tab === 'teoria' || o.tab === 'guida') out.tab = o.tab;
     // intervallo di battute (da 1), «Ripeti» con il suo respiro in battiti e la modalità informazioni; la fine prima dell'inizio si scarta
     if (isInt(o.fromBar, 1, 999)) out.fromBar = o.fromBar;
     if (isInt(o.toBar, 1, 999) && !(out.fromBar !== undefined && o.toBar < out.fromBar)) out.toBar = o.toBar;

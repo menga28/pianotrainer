@@ -2907,4 +2907,10 @@ const refRootNames = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb'
   assert.deepStrictEqual(T.barInfo(bt, [0, 2], 2, 1, { fifths: 2, mode: 'major', beatsPerBar: 2 }).parts[0].names, ['D#4', 'A#4'], 'armatura con diesis: diesis');
 }
 
+// --- scheda «Guida»: si salva e si ripristina come Pratica e Teoria
+{
+  assert.strictEqual(T.sanitizeSettings(JSON.stringify({ tab: 'guida' })).tab, 'guida');
+  assert.deepStrictEqual(T.sanitizeSettings(JSON.stringify({ tab: 'GUIDA' })), {}, 'solo i nomi esatti delle tre schede');
+}
+
 console.log('tutti i test passati');

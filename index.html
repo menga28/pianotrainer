@@ -183,6 +183,12 @@
   details.inner { margin-top: 12px; }
   details.inner > summary { cursor: pointer; color: var(--muted); font-size: .9rem; min-height: 44px; display: flex; align-items: center; }
 
+  .guide h3 { margin: 16px 0 6px; font-size: 1rem; }
+  .guide h3:first-child { margin-top: 0; }
+  .guide p, .guide li { line-height: 1.5; }
+  .guide ul, .guide ol { margin: 6px 0 10px; padding-left: 22px; }
+  .guide kbd { font: inherit; font-size: .85em; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: #fff; white-space: nowrap; }
+  .guide .dot { display: inline-block; width: .8em; height: .8em; border-radius: 50%; vertical-align: -1px; margin-right: 4px; }
   .tabs { display: flex; gap: 6px; margin-bottom: 16px; }
   .tabs button { background: #fff; color: var(--text); border-color: var(--line); }
   .tabs button[aria-selected=true] { background: var(--ink); color: #fff; border-color: var(--ink); }
@@ -345,6 +351,7 @@
 <div class="tabs" role="tablist">
   <button id="tabbtn-pratica" role="tab" aria-selected="true" aria-controls="tab-pratica">Pratica</button>
   <button id="tabbtn-teoria" role="tab" aria-selected="false" aria-controls="tab-teoria">Teoria</button>
+  <button id="tabbtn-guida" role="tab" aria-selected="false" aria-controls="tab-guida">Guida</button>
 </div>
 
 <div id="tab-pratica" role="tabpanel">
@@ -449,6 +456,117 @@
 <details class="logbox">
   <summary>Registro eventi</summary>
   <div id="log"></div>
+</details>
+</div>
+
+<div id="tab-guida" role="tabpanel" class="guide" hidden>
+<!-- Guida per chi suona: va tenuta allineata alle funzionalità (elenco in README.md, regola in CLAUDE.md). Una <details class="card sec"> per tema. -->
+<details class="card sec" open>
+<summary><h2>Per cominciare</h2></summary>
+<ol>
+  <li>Collega la pianola con il cavo USB e apri la pagina in Chromium o Chrome da <b>localhost</b>; consenti l'accesso ai dispositivi MIDI (in alto a destra, «MIDI», vedi se è collegata). Senza pianola puoi suonare con la tastiera del computer.</li>
+  <li>In <b>Pratica</b>, sotto «Impostazioni», scegli lo <b>spartito</b>: sono divisi per livello (Esercizi, Principiante, Intermedio, Avanzato) e accanto al nome compaiono le tue stelle migliori.</li>
+  <li>Scegli la <b>modalità</b> (vedi sotto) e premi «Inizia», oppure suona semplicemente la prima nota.</li>
+</ol>
+<p>Tastiera del computer: <kbd>a</kbd> <kbd>w</kbd> <kbd>s</kbd> <kbd>e</kbd> <kbd>d</kbd> <kbd>f</kbd> <kbd>t</kbd> <kbd>g</kbd> <kbd>y</kbd> <kbd>h</kbd> <kbd>u</kbd> <kbd>j</kbd> <kbd>k</kbd> suonano da C4 (Do centrale) a C5; <kbd>z</kbd> <kbd>x</kbd> <kbd>c</kbd> <kbd>v</kbd> <kbd>b</kbd> <kbd>n</kbd> <kbd>m</kbd> da C3 a B3 (la mano sinistra).</p>
+<p>Le note si chiamano con le lettere (C D E F G A B; il numero è l'ottava, C4 è il Do centrale); sotto le note dello spartito trovi anche le sillabe (Do Re Mi). I tasti neri hanno due nomi (C#/Db): nei brani con i bemolli in chiave si scrive il bemolle, in quelli con i diesis il diesis.</p>
+</details>
+
+<details class="card sec" open>
+<summary><h2>Le due modalità e i colori</h2></summary>
+<ul>
+  <li><b>Aspetta</b>: il cursore blu avanza solo quando suoni la nota giusta. Nessuna fretta, conta solo quanti errori fai.</li>
+  <li><b>A tempo</b>: parte una <b>conta</b> (numero grande che scende, poi «Via!»; il campo «Conta» sceglie da 1 a 8 battiti) e poi suoni a tempo con il metronomo. I BPM si scelgono nelle impostazioni.</li>
+</ul>
+<p>Colori a tempo: <span class="dot" style="background:var(--ok)"></span>verde = a tempo, <span class="dot" style="background:var(--early)"></span>arancione = presto, <span class="dot" style="background:var(--late)"></span>viola = tardi, <span class="dot" style="background:var(--bad)"></span>rosso = sbagliata o mancata (anche una nota lasciata troppo presto), <span class="dot" style="background:var(--cur)"></span>blu = la nota di adesso. Le note lunghe vanno tenute almeno il 75% della durata (dalla semiminima in su).</p>
+<ul>
+  <li><b>Tolleranza</b>: quanto vicino al battito conta come «a tempo».</li>
+  <li><b>Calibrazione</b>: se con le note giuste risulti sempre in ritardo o in anticipo (latenza di audio e USB), sposta il momento atteso. Cambia solo la valutazione: cursore, pallini e «Via!» restano sul click che senti.</li>
+  <li><b>Metronomo</b> e <b>Suono nel browser</b>: interruttori; con una pianola che suona da sola lascia il suono spento per non sentire due volte.</li>
+  <li>La prima prova dopo l'apertura può partire con mezzo secondo di ritardo: la pagina aspetta che l'audio sia pronto per tenere click e cursore in sincrono.</li>
+</ul>
+</details>
+
+<details class="card sec">
+<summary><h2>Partire, fermarsi, ripartire</h2></summary>
+<ul>
+  <li><b>Inizia / Ricomincia</b> e <b>Ferma</b> sono sotto la riga di stato; scorciatoie <kbd>R</kbd> ed <kbd>Esc</kbd>.</li>
+  <li><b>Dalla battuta</b>: la prova parte da lì. Basta toccare una battuta nello spartito (si colora di grigio); se stai già suonando riparte subito da quella battuta, con la conta. Le note prima non contano nel risultato.</li>
+  <li><b>Ripartire dalla pianola</b>: premi insieme il primo e l'ultimo tasto della tastiera scelta (con 49 tasti: C2 e C6, entro 400 ms). La prova riparte con la conta, anche a metà brano. I due tasti non contano come note.</li>
+</ul>
+</details>
+
+<details class="card sec">
+<summary><h2>Ripetere alcune battute in loop</h2></summary>
+<ol>
+  <li>Scegli le battute con i campi «Dalla battuta» e «Alla battuta», oppure <b>trascina sullo spartito</b>: una fascia grigia mostra l'intervallo (un clic singolo imposta solo la partenza).</li>
+  <li>Attiva <b>Ripeti</b>: l'intervallo gira in continuo, in «Aspetta» e a tempo.</li>
+  <li><b>Respiro</b> sono i battiti di pausa tra un giro e l'altro.</li>
+</ol>
+<p>A tempo ogni giro finisce al confine dell'intervallo (le note non suonate sono mancate) e riparte con i colori azzerati; l'elenco dei giri mostra il punteggio di ognuno. I giri su intervallo non si salvano e non toccano record e progressi. Intervallo e «Ripeti» si ricordano alla riapertura.</p>
+</details>
+
+<details class="card sec">
+<summary><h2>Più informazioni sullo spartito</h2></summary>
+<p>L'interruttore <b>Più informazioni</b> in alto a destra nella sezione «Spartito» cambia cosa fa il clic (o il tocco) sullo spartito:</p>
+<ul>
+  <li>su una <b>nota</b>: nome (lettere e sillabe, con il segno giusto della tonalità), ottava, durata, battuta e battito, mano, diteggiatura se c'è, intervallo dalla nota precedente, grado nella tonalità e tasto sulla tastiera;</li>
+  <li>su un <b>accordo</b> o sulla sua sigla: simbolo, note, tipo e rivolto;</li>
+  <li>su una <b>battuta</b>: numero, note, battiti ed estensione;</li>
+  <li>su <b>chiave, armatura, tempo o dinamica</b>: una breve spiegazione.</li>
+</ul>
+<p>Il pannello si chiude con «Chiudi» o <kbd>Esc</kbd>. Con l'interruttore spento il clic su una battuta la imposta come partenza. Non cambia la valutazione durante una prova.</p>
+</details>
+
+<details class="card sec">
+<summary><h2>Tastiera e guida sui tasti</h2></summary>
+<ul>
+  <li><b>Guida sulla tastiera</b> (interruttore nelle impostazioni): sotto lo spartito una tastiera mostra il tasto da premere (blu pieno) e il successivo (contorno blu). In «Aspetta» il pieno è la prossima nota; a tempo diventa pieno quando la nota va suonata e durante la conta vedi già il primo.</li>
+  <li><b>Numero di tasti</b> (25, 37, 49, 61, 76, 88): si sceglie in Teoria; le estensioni sono quelle usuali, non lette dalla pianola.</li>
+  <li>Quando suoni, il tasto premuto si illumina.</li>
+</ul>
+</details>
+
+<details class="card sec">
+<summary><h2>Accordi della mano sinistra</h2></summary>
+<p>Gli spartiti con il rigo del basso (per esempio «Mouse in the House») chiedono un accordo a inizio battuta, con la sigla sopra. Va suonato con <b>tutte le note entro 80 ms</b> l'una dall'altra, in qualsiasi ordine, insieme alla nota della melodia. Se sono troppo distanziate le più vecchie non contano più e lo stato dice quali mancano. Con la tastiera del computer tre tasti insieme sono difficili: per provare usa «Aspetta».</p>
+</details>
+
+<details class="card sec">
+<summary><h2>Punteggio, stelle e record</h2></summary>
+<ul>
+  <li>A fine prova compare una scheda con <b>stelle</b> (1-3, gialle) e <b>percentuale</b>.</li>
+  <li><b>A tempo</b>: nota a tempo = 1 punto, presto/tardi/lasciata troppo presto = 0,5, mancata = 0, ogni nota sbagliata toglie 0,25. Stelle a 60%, 85% e 95%.</li>
+  <li><b>Aspetta</b>: 3 stelle senza errori, 2 con al massimo 2 errori, 1 con più.</li>
+  <li>Se superi il <b>record</b> dello spartito in quella modalità, la scheda lo dice; le stelle migliori compaiono nel menu «Spartito». Le prove da una battuta diversa dalla prima o su un intervallo non contano per i record.</li>
+</ul>
+</details>
+
+<details class="card sec">
+<summary><h2>Progressi, prove e «Dove sbagli di più»</h2></summary>
+<ul>
+  <li><b>Progressi</b>: «Serie» (giorni consecutivi con almeno una prova), «Obiettivo della settimana» (5 prove da 85% in su da lunedì) e «Questo spartito» (miglior risultato e numero di prove). Il grafico mostra le ultime 30 prove dello spartito scelto, una per punto: cerchio pieno = a tempo, quadrato vuoto = aspetta; fasce gialle per 1, 2 e 3 stelle (3 stelle = il giallo più pieno) con, a destra, quante prove hai in ogni fascia; righe verticali per giorni, settimane o mesi. Passa sul punto per data, ora, BPM e risultato.</li>
+  <li><b>Prove</b>: ogni prova arrivata in fondo si salva per intero. Elenco a pagine (10, dalla più recente, filtrabile sullo spartito scelto); un clic su una riga mostra una riga per nota (esito e scarto in ms) e tutti i tasti premuti con il tempo. «Elimina» toglie la prova (con conferma, non si può annullare).</li>
+  <li><b>Dove sbagli di più</b>: dall'insieme delle prove dello spartito scelto, l'errore più comune, gli scambi più frequenti (nota suonata al posto di un'altra), le battute più difficili e le note con più errori con il loro andamento.</li>
+</ul>
+<p>I dati stanno nel browser e, se la pagina è servita da <code>server.py</code> (o dal Docker), anche sul server in un database: la pillola in alto dice «sul server» o «solo in questo browser». Non c'è login: chi raggiunge il server può leggere e scrivere i dati.</p>
+</details>
+
+<details class="card sec">
+<summary><h2>Teoria</h2></summary>
+<p>La scheda <b>Teoria</b> ha un menu a sinistra (sopra, su telefono) con gli argomenti; la tastiera e lo spartito mostrano ciò che scegli.</p>
+<ul>
+  <li><b>Le note</b>: nomi (lettere e sillabe), tastiera e pentagramma.</li>
+  <li><b>Ritmo</b>: durate e pause, punto, legatura e trave, tempo e battute (2/4, 3/4, 4/4, 6/8, BPM e indicazioni di movimento).</li>
+  <li><b>Armonia</b>: accordi (17 tipi, rivolti, sigle, due righi: tocca un rigo per illuminarlo sulla tastiera).</li>
+  <li><b>Scale e tonalità</b>: intervalli (da unisono a quindicesima, melodici e armonici), scale (maggiore, minori, pentatoniche, blues, modi), tonalità e armature con il cerchio delle quinte.</li>
+  <li><b>Espressione</b>: dinamiche (pp…ff) e segni (staccato, accento, tenuto, fermata, legato, crescendo, diminuendo). Pianotrainer non valuta ancora questi segni.</li>
+</ul>
+</details>
+
+<details class="card sec">
+<summary><h2>Impostazioni salvate</h2></summary>
+<p>Spartito, modalità, BPM, tolleranza, calibrazione, interruttori, numero di tasti, scheda aperta, sezioni aperte o chiuse, intervallo di battute e «Più informazioni» restano dopo il ricaricamento (memoria locale del browser, non cookie). Valgono per quel browser e quell'indirizzo. Ogni sezione si apre e si chiude cliccando il titolo.</p>
 </details>
 </div>
 
@@ -1037,7 +1155,7 @@ function addEvent(t, kind, midi, src, type, index, offsetMs) {
 //TODO: i note-off della pianola vera (Q49) non sono provati: la tenuta delle note lunghe dipende da loro (verificato solo con keyup sintetici in Chromium headless)
 function noteOff(midi, t, src) {
   releaseKey(midi);
-  if (!running || !session || tab === 'teoria') return;
+  if (!running || !session || tab !== 'pratica') return;
   const ev = addEvent(t, 'off', midi, src, 'released');
   if (mode !== 'timed') return;
   const r = session.release(midi, t);
@@ -1772,6 +1890,7 @@ function noteOn(midi, t, src) {
       + (T.outOfRange([midi], n).length ? ` – fuori da questa tastiera (${T.noteName(L.low)}–${T.noteName(L.high)}): scegli più tasti per vederla` : '');
     return;
   }
+  if (tab !== 'pratica') return;
   const rs = restartPress(midi, t);
   if (rs === 'first') {
     addEvent(t, 'on', midi, src, 'restart');
@@ -1840,9 +1959,9 @@ addEventListener('blur', () => { [...held].forEach(releaseKey); });
 // ---------- Interfaccia
 function showTab(name) {
   if (name === tab) return;
-  if (name === 'teoria' && running) { stop(); renderScore(); setStatus('Fermato. ' + idleStatus()); }
+  if (name !== 'pratica' && running) { stop(); renderScore(); setStatus('Fermato. ' + idleStatus()); }
   tab = name;
-  ['pratica', 'teoria'].forEach((n) => {
+  ['pratica', 'teoria', 'guida'].forEach((n) => {
     $('tab-' + n).hidden = n !== name;
     $('tabbtn-' + n).setAttribute('aria-selected', String(n === name));
   });
@@ -1852,6 +1971,7 @@ function showTab(name) {
 }
 $('tabbtn-pratica').onclick = () => showTab('pratica');
 $('tabbtn-teoria').onclick = () => showTab('teoria');
+$('tabbtn-guida').onclick = () => showTab('guida');
 
 function applyChordHl() {
   document.querySelectorAll('#keyboard .chord').forEach((g) => g.classList.remove('chord'));
