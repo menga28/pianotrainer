@@ -1,0 +1,17 @@
+services:
+  pianotrainer:
+    build: .
+    restart: unless-stopped
+    # Solo localhost: il server non ha login, e il MIDI nel browser funziona solo da localhost o HTTPS.
+    ports:
+      - "127.0.0.1:8001:8000"
+    # Stesso utente dell'host, così i file in ./data restano tuoi (se UID/GID non sono esportati: 1000).
+    user: "${UID:-1000}:${GID:-1000}"
+    volumes:
+      # ":z" serve con SELinux (Fedora); altrove è innocuo.
+      - ./data:/data:z
+      # Tutta la cartella del progetto in sola lettura al posto del codice copiato nell'immagine: le modifiche a index.html, trainer.js, vendor/ e spartiti/
+      # si vedono con un ricarico della pagina, senza rifare l'immagine. Si monta la cartella, non i singoli file: git e gli editor sostituiscono i file
+      # (nuovo inode) e un montaggio di file resterebbe sul vecchio. Il server non pubblica .git, data/ né gli script Python. server.py si legge solo
+      # all'avvio: dopo averlo modificato serve `docker compose restart`.
+      - .:/app:ro,z

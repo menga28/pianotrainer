@@ -1,0 +1,11 @@
+.git
+.gitignore
+.claude
+data
+docs
+__pycache__
+*.md
+test.js
+test_server.py
+Dockerfile
+docker-compose.yml
