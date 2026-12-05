@@ -16,9 +16,17 @@
 
   .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 18px; }
   h1 { margin: 0; font-size: 1.6rem; font-weight: 700; letter-spacing: -.02em; }
-  .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pills { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   #midi, #sync { font-size: .85rem; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; }
   #sync.local { border-style: dashed; }
+  .lang { position: relative; }
+  #langbtn { display: flex; align-items: center; justify-content: center; width: 44px; min-height: 44px; margin: 0 -6px; padding: 0; background: transparent; border: 0; border-radius: 8px; }
+  #langbtn:hover { background: rgba(0,0,0,.05); }
+  #langbtn svg, .langitem svg { width: 24px; height: 16px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0,0,0,.15); flex: none; }
+  #langmenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 190px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 6px; }
+  #langmenu[hidden] { display: none; }
+  .langitem { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; background: transparent; color: var(--text); border: 0; border-radius: 8px; text-align: left; font: inherit; }
+  .langitem[aria-checked=true] { font-weight: 700; background: var(--bg); }
 
   .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; margin-bottom: 16px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px 20px; }
@@ -345,6 +353,10 @@
   <div class="pills">
     <div id="midi">MIDI: in attesa…</div>
     <div id="sync" role="status">Progressi: controllo…</div>
+    <div class="lang">
+      <button id="langbtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="langmenu"></button>
+      <div id="langmenu" role="menu" aria-label="Lingua" hidden></div>
+    </div>
   </div>
 </header>
 
@@ -372,6 +384,15 @@
     <label class="field">Calibrazione (ms) <input id="calib" type="number" value="0" step="5">
       <span class="hint">Se risulti sempre in ritardo o in anticipo con note giuste.</span>
     </label>
+    <label class="field">Il sito suona (a tempo)
+      <select id="plays">
+        <option value="none">Niente</option>
+        <option value="all">Tutto lo spartito</option>
+        <option value="right">Solo la mano destra</option>
+        <option value="left">Solo la mano sinistra</option>
+      </select>
+      <span class="hint">Durante la prova a tempo senti le note scritte, per sincronizzarti. Con «Ascolta» suona sempre tutto.</span>
+    </label>
     <label class="field switch"><input id="metro" type="checkbox" checked autocomplete="off">
       <span>Metronomo<br><small>Il click della modalità a tempo: lo puoi spegnere e riaccendere anche mentre suoni.</small></span>
     </label>
@@ -395,6 +416,7 @@
   <div class="actions quick">
     <button id="go">Inizia</button>
     <button id="stop" class="stop" disabled>Ferma</button>
+    <button id="listen" class="stop" title="Il sito suona lo spartito (con la conta), senza valutarti: puoi suonarci sopra">Ascolta</button>
     <label class="mini">Dalla battuta <input id="from" type="number" min="1" value="1" inputmode="numeric"></label>
     <label class="mini">Alla battuta <input id="to" type="number" min="1" value="1" inputmode="numeric"></label>
     <label class="mini switch" id="rangebox" title="Spento: si suona tutto il brano. Riacceso: tornano le battute scelte."><input id="rangeon" type="checkbox" role="switch" autocomplete="off" disabled><span>Selezione</span></label>
@@ -469,6 +491,7 @@
   <li>In <b>Pratica</b>, sotto «Impostazioni», scegli lo <b>spartito</b>: sono divisi per livello (Esercizi, Principiante, Intermedio, Avanzato) e accanto al nome compaiono le tue stelle migliori.</li>
   <li>Scegli la <b>modalità</b> (vedi sotto) e premi «Inizia», oppure suona semplicemente la prima nota.</li>
 </ol>
+<p>In alto a destra, accanto a «MIDI», il pulsante con la <b>bandiera</b> indica la lingua della pagina: per ora c'è solo l'italiano, altre lingue arriveranno.</p>
 <p>Tastiera del computer: <kbd>a</kbd> <kbd>w</kbd> <kbd>s</kbd> <kbd>e</kbd> <kbd>d</kbd> <kbd>f</kbd> <kbd>t</kbd> <kbd>g</kbd> <kbd>y</kbd> <kbd>h</kbd> <kbd>u</kbd> <kbd>j</kbd> <kbd>k</kbd> suonano da C4 (Do centrale) a C5; <kbd>z</kbd> <kbd>x</kbd> <kbd>c</kbd> <kbd>v</kbd> <kbd>b</kbd> <kbd>n</kbd> <kbd>m</kbd> da C3 a B3 (la mano sinistra).</p>
 <p>Le note si chiamano con le lettere (C D E F G A B; il numero è l'ottava, C4 è il Do centrale); sotto le note dello spartito trovi anche le sillabe (Do Re Mi). I tasti neri hanno due nomi (C#/Db): nei brani con i bemolli in chiave si scrive il bemolle, in quelli con i diesis il diesis.</p>
 </details>
@@ -803,6 +826,8 @@ const chordBase = (clef = chordSel.clef) => (clef === 'bass' ? 48 : 60), chordIn
 let ex, measures, bassMeasures, targets = [], totalBeats = 0, osmdEls = [], osmdPainted = [], loadSeq = 0, session = null, mode = 'wait', running = false, countIn = null, startSeq = 0, blockedStart = false, audioStable = false, runEvents = [], runLog = [], runT0 = 0, runOutLat = null, collectLog = false;
 let audio = null, midiAccess = null, flash = null;
 let clickBus = null, clickOscs = [];
+// «Ascolta»: noteBus e noteOscs sono il suono delle note scritte (separato dal metronomo); playNotes = tutte le note dello spartito caricato; listenRun = { firstClickMs, startMs, endMs, beatMs, countBeats, fromBeat, toBeat } mentre il sito suona senza valutare.
+let noteBus = null, noteOscs = [], playNotes = [], listenRun = null, listenKey = '';
 let anchors = [], staveYs = [], playEl = null, beatEls = [], lastBeatKey = '';
 // Ripartenza: battuta da cui parte la prova (da 1), battito di inizio di ogni battuta e riquadri delle battute nello SVG (null se non disponibili).
 let savedRange = null; // selezione messa da parte dall'interruttore «Selezione» spento
@@ -828,12 +853,13 @@ async function loadExercise() {
     ex = entry; measures = null; bassMeasures = null;
     ({ targets, anchors, staveYs, playEl, totalBeats, bars, barStarts } = L);
     osmdEls = L.els; osmdPainted = []; beamSegs = L.beamSegs;
-    osmdInfo = L.info;
+    osmdInfo = L.info; playNotes = L.playNotes;
   } else {
     ex = entry; osmdInfo = null;
     measures = T.parseExercise(ex.score);
     bassMeasures = ex.bass ? T.parseExercise(ex.bass) : null;
     targets = T.buildTargets(measures, bassMeasures);
+    playNotes = T.playbackFromTargets(targets);
     totalBeats = measures.flat().reduce((s, ev) => s + ev.beats, 0);
     barStarts = measures.map((m) => m[0].beat); bars = null;
   }
@@ -940,7 +966,7 @@ async function loadOsmd(entry, seq) {
   const last = sm[sm.length - 1];
   const r6 = (x) => Math.round(x * 1e6) / 1e6;
   const infoData = osmdInfoData(osmd, tg, steps, info, boxes);
-  return { info: infoData, targets: tg, els, beamSegs, anchors, staveYs, playEl: pl, bars: boxes ? boxes.map((b) => ({ left: b.left, right: b.right, top: b.top, bottom: b.bottom })) : null, barStarts: sm.map((m) => r6(m.AbsoluteTimestamp.RealValue * 4)), totalBeats: (last.AbsoluteTimestamp.RealValue + last.Duration.RealValue) * 4 };
+  return { info: infoData, targets: tg, playNotes: T.playbackNotes(steps), els, beamSegs, anchors, staveYs, playEl: pl, bars: boxes ? boxes.map((b) => ({ left: b.left, right: b.right, top: b.top, bottom: b.bottom })) : null, barStarts: sm.map((m) => r6(m.AbsoluteTimestamp.RealValue * 4)), totalBeats: (last.AbsoluteTimestamp.RealValue + last.Duration.RealValue) * 4 };
 }
 
 // Nelle note legate l'asta e la trave non stanno nel gruppo della nota: sono elementi a parte (path.vf-stem fuori da .vf-stavenote e path.vf-beam).
@@ -1000,6 +1026,7 @@ function paintOsmd() {
 }
 
 function colorOf(i) {
+  if (listenRun) return listenKey && listenKey.split(',').includes(String(i)) ? COLORS.current : COLORS.idle;
   if (session) {
     const r = session.results[i];
     if (r.status === 'skipped') return COLORS.idle;
@@ -1178,7 +1205,10 @@ let guideKey = '';
 function updateGuide(now) {
   if (!$('guide').checked) return;
   let g;
-  if (running && session) {
+  if (listenRun && !listenRun.pending) {
+    const beat = T.beatAt(now, listenRun.startMs, listenRun.beatMs);
+    g = { now: beat < listenRun.fromBeat ? [] : T.playbackAt(playNotes, beat), next: [] };
+  } else if (running && session) {
     const timed = mode === 'timed';
     g = T.keyGuide(session.targets, session.results, timed ? T.beatAt(now, session.startMs - runCalibMs, session.beatMs) : null, timed ? session.tolMs / session.beatMs : 0);
   } else if (!session) { const fb = fromBeatNow(), tb = toBeatNow(); g = T.keyGuide(targets, targets.map((t) => ({ status: t.beat < fb || t.beat >= tb ? 'skipped' : 'pending' })), null, 0); }
@@ -1293,9 +1323,11 @@ function renderScore() {
 // Cursore e pallini dei battiti: solo a tempo e con la prova in corso; il cursore arriva sulla nota nell'istante in cui va suonata.
 function placePlayhead(now) {
   if (!playEl) return;
-  if (mode !== 'timed' || !running || !session || !anchors.length) { playEl.setAttribute('display', 'none'); return; }
-  const beat = T.beatAt(now, session.startMs - runCalibMs, session.beatMs), counting = beat < session.fromBeat;
-  const p = T.playheadAt(Math.max(beat, session.fromBeat), anchors), y = staveYs[p.m];
+  const clk = listenRun && !listenRun.pending ? { startMs: listenRun.startMs, beatMs: listenRun.beatMs, fromBeat: listenRun.fromBeat }
+    : mode === 'timed' && running && session ? { startMs: session.startMs - runCalibMs, beatMs: session.beatMs, fromBeat: session.fromBeat } : null;
+  if (!clk || !anchors.length) { playEl.setAttribute('display', 'none'); return; }
+  const beat = T.beatAt(now, clk.startMs, clk.beatMs), counting = beat < clk.fromBeat;
+  const p = T.playheadAt(Math.max(beat, clk.fromBeat), anchors), y = staveYs[p.m];
   playEl.setAttribute('x1', p.x); playEl.setAttribute('x2', p.x);
   playEl.setAttribute('y1', y.top - 14); playEl.setAttribute('y2', y.bottom + 14);
   playEl.removeAttribute('display');
@@ -1448,7 +1480,7 @@ $('loop').onchange = () => {
     if (cancel) { drawStartMark(); return; }
     if (d.moved) { const r = T.normalizeRange(d.a + 1, d.b + 1, barStarts.length); setRange(r.from, r.to); }
     else setRange(d.a + 1, barStarts.length);
-    if (running) start();
+    if (running) (listenRun ? listen : start)();
   };
   box.addEventListener('pointerup', (e) => end(e, false));
   box.addEventListener('pointercancel', (e) => end(e, true));
@@ -1506,9 +1538,38 @@ function tone(freq, when, dur, gain, type, dest) {
 }
 //TODO: lo stop dei click è verificato contando gli oscillatori fermati in Chromium headless, non all'orecchio con audio vero: provare cambio modalità, «Ferma» e interruttore con le casse
 function stopClicks() {
+  stopNotes();
   clickOscs.forEach((o) => { try { o.stop(); } catch (e) { console.warn('[AUDIO] oscillatore già fermo', e.message); } });
   clickOscs = [];
   if (clickBus) { clickBus.disconnect(); clickBus = null; }
+}
+// Una nota di pianoforte: triangolare più una sinusoide all'ottava (più dolce del solo triangolo), attacco rapido e caduta naturale che continua per tutta la durata, poi un breve rilascio. `dur` in secondi.
+//TODO: timbro e volume (0,09 per nota, accordi fino a nove note) scelti a orecchio da me, mai ascoltati con casse vere: da tarare; è un sintetizzatore a oscillatori, non un pianoforte campionato
+function pianoNote(midi, when, dur) {
+  if (!noteBus) { noteBus = audio.createGain(); noteBus.connect(audio.destination); }
+  const f = 440 * 2 ** ((midi - 69) / 12), g = audio.createGain(), peak = 0.09, tau = 0.9;
+  g.gain.setValueAtTime(0.0001, when);
+  g.gain.linearRampToValueAtTime(peak, when + 0.008);
+  g.gain.exponentialRampToValueAtTime(Math.max(peak * Math.exp(-dur / tau), 0.0002), when + dur);
+  g.gain.exponentialRampToValueAtTime(0.0001, when + dur + 0.12);
+  g.connect(noteBus);
+  [['triangle', f, 1], ['sine', f * 2, 0.35]].forEach(([type, freq, k], j) => {
+    const o = audio.createOscillator(), v = audio.createGain();
+    o.type = type; o.frequency.value = freq; v.gain.value = k;
+    o.connect(v).connect(g); o.start(when); o.stop(when + dur + 0.15);
+    noteOscs.push(o);
+    o.onended = () => { const i = noteOscs.indexOf(o); if (i >= 0) noteOscs.splice(i, 1); if (j === 0) g.disconnect(); };
+  });
+}
+function stopNotes() {
+  noteOscs.forEach((o) => { try { o.stop(); } catch (e) { console.warn('[AUDIO] nota già ferma', e.message); } });
+  noteOscs = [];
+  if (noteBus) { noteBus.disconnect(); noteBus = null; }
+}
+// Programma le note dello spartito sull'asse del metronomo: la nota che cade a fromBeat suona al battito k0 (dall'origine a0, in secondi di contesto). Solo le note nell'intervallo, per le mani scelte.
+function scheduleNotes(hands, a0, beatMs, k0, fromBeat, toBeat, bpm) {
+  T.playbackSchedule(T.playbackPick(playNotes, hands), fromBeat, toBeat, k0)
+    .forEach((n) => pianoNote(n.midi, a0 + (n.k * beatMs) / 1000, T.noteSeconds(n.beats, bpm)));
 }
 function applyMetro() { if (clickBus) clickBus.gain.value = $('metro').checked ? 1 : 0; }
 function playNote(midi) {
@@ -1518,7 +1579,8 @@ function playNote(midi) {
 
 // ---------- Avvio e fine
 function syncButtons() {
-  $('go').textContent = running ? 'Ricomincia' : 'Inizia';
+  $('go').textContent = running && !listenRun ? 'Ricomincia' : 'Inizia';
+  $('listen').textContent = listenRun ? 'Riascolta' : 'Ascolta';
   $('stop').disabled = !running;
 }
 function showCount(txt, via) {
@@ -1526,6 +1588,24 @@ function showCount(txt, via) {
   if (txt === countShown) return;
   countShown = txt;
   el.hidden = !txt; el.textContent = txt; el.classList.toggle('via', !!via);
+}
+
+// Origine del tempo di una prova a tempo o di un ascolto: a0 = istante di contesto del primo click (0,15 s avanti), firstClickMs = lo stesso istante udibile in performance.now() (dalla misura di getOutputTimestamp, o da currentTime letto ora più la latenza dichiarata), più la calibrazione.
+function audioClock(calibMs) {
+  const ctx = audio, lead = 0.15, outLat = (ctx.outputLatency || ctx.baseLatency || 0) * 1000, p0 = performance.now(), a0 = ctx.currentTime + lead;
+  const heard = T.audibleMs(a0, ctx.getOutputTimestamp ? ctx.getOutputTimestamp() : null);
+  return { ctx, outLat, a0, heard, firstClickMs: (heard !== null ? heard : p0 + lead * 1000 + outLat) + calibMs };
+}
+// Conta e click di un solo giro (senza ripetizione): countBeats battiti di conta, poi un click per battito dell'intervallo, con il «Via!» sul primo.
+function scheduleClicks(a0, beatMs, countBeats, fromBeat, toBeat) {
+  for (let k = 0; k < countBeats + Math.ceil(toBeat - fromBeat); k++) {
+    const when = a0 + (k * beatMs) / 1000, cue = T.countInCue(k, countBeats);
+    // La conta e il «Via!» suonano anche a metronomo spento (vanno dritti a destination, non passano da clickBus): servono a chi non guarda il numero.
+    if (cue) clickOscs.push(tone(cue.freq, when, cue.dur, 0.35, 'sine'));
+    if (k < countBeats) continue;
+    const accent = T.beatInBar(fromBeat + k - countBeats, ex.beatsPerBar) === 0;
+    clickOscs.push(tone(accent ? 1500 : 1000, when, 0.04, 0.3, 'square', clickBus));
+  }
 }
 
 //TODO: conta alla rovescia, suoni della conta, «Via!» e ripartenza da una battuta verificati solo in Chromium headless con tasti sintetici (suoni contati, non ascoltati): da provare con audio, pianola e touch veri
@@ -1553,7 +1633,7 @@ async function start() {
     if (!ctx) {
       stop();
       const gesto = navigator.userActivation && navigator.userActivation.hasBeenActive;
-      blockedStart = !gesto;
+      blockedStart = gesto ? false : 'start';
       setStatus(gesto ? 'L\'audio del computer non si attiva (dispositivo lento o occupato): riprova tra un attimo.' : 'Audio bloccato dal browser: clicca sulla pagina o premi un tasto del PC, la prova riparte da sola.');
       log(`Audio non attivo (stato ${audio.state}, gesto sulla pagina: ${gesto ? 'sì' : 'no'})`);
       return;
@@ -1566,27 +1646,18 @@ async function start() {
     setStatus(loopOn ? `Giro 1: suona ${focusLabel(session)}` : `Suona ${focusLabel(session)}`);
   } else {
     const bpm = Number($('bpm').value), beatMs = 60000 / bpm;
-    const ctx = audio;
-    const lead = 0.15, countBeats = Math.min(8, Math.max(1, Math.floor(Number($('countn').value)) || 4));
-    const outLat = (ctx.outputLatency || ctx.baseLatency || 0) * 1000;
+    const countBeats = Math.min(8, Math.max(1, Math.floor(Number($('countn').value)) || 4));
+    const { ctx, outLat, a0, heard, firstClickMs } = audioClock(Number($('calib').value));
     runOutLat = outLat;
     log(`Audio: stato ${ctx.state}, latenza di uscita ${outLat.toFixed(1)} ms (outputLatency ${ctx.outputLatency}, baseLatency ${ctx.baseLatency}), ${ctx.sampleRate} Hz`);
-    const p0 = performance.now(), a0 = ctx.currentTime + lead;
     clickBus = ctx.createGain(); clickBus.connect(ctx.destination); applyMetro();
-    // Istante (performance.now) in cui si sente il primo click: dalla misura di getOutputTimestamp, o (se manca) da currentTime letto in p0 più la latenza dichiarata.
-    const heard = T.audibleMs(a0, ctx.getOutputTimestamp ? ctx.getOutputTimestamp() : null);
-    const firstClickMs = (heard !== null ? heard : p0 + lead * 1000 + outLat) + Number($('calib').value);
     log(`Primo click udibile tra ${Math.round(firstClickMs - Number($('calib').value) - performance.now())} ms (${heard !== null ? 'getOutputTimestamp' : 'currentTime + latenza'})`);
     if (loopRun) {
       loopRun.p = { firstMs: firstClickMs, beatMs, countBeats, gapBeats: loopGap, fromBeat, toBeat }; loopRun.a0 = a0;
       scheduleLapClicks(0); scheduleLapClicks(1); loopRun.scheduled = 1;
-    } else for (let k = 0; k < countBeats + Math.ceil(toBeat - fromBeat); k++) {
-      const when = a0 + (k * beatMs) / 1000, cue = T.countInCue(k, countBeats);
-      // La conta e il «Via!» suonano anche a metronomo spento (vanno dritti a destination, non passano da clickBus): servono a chi non guarda il numero.
-      if (cue) clickOscs.push(tone(cue.freq, when, cue.dur, 0.35, 'sine'));
-      if (k < countBeats) continue;
-      const accent = T.beatInBar(fromBeat + k - countBeats, ex.beatsPerBar) === 0;
-      clickOscs.push(tone(accent ? 1500 : 1000, when, 0.04, 0.3, 'square', clickBus));
+    } else {
+      scheduleClicks(a0, beatMs, countBeats, fromBeat, toBeat);
+      scheduleNotes($('plays').value, a0, beatMs, countBeats, fromBeat, toBeat, bpm);
     }
     countIn = { firstClickMs: firstClickMs - runCalibMs, beatMs, countBeats };
     session = new T.TimedSession(targets, { bpm, startMs: firstClickMs + countBeats * beatMs - fromBeat * beatMs, tolMs, fromBeat, toBeat });
@@ -1597,9 +1668,67 @@ async function start() {
   requestAnimationFrame(loop);
 }
 
+// «Ascolta»: il sito suona lo spartito (stesso BPM, conta e intervallo della prova a tempo, mani insieme) senza valutare né salvare nulla; cursore, pallini e guida sulla tastiera seguono il suono e si può suonarci sopra (le note suonate non contano). Ignora «Ripeti» e la Calibrazione.
+//TODO: «Ascolta» verificato solo in Chromium headless (istanti programmati, note contate, nessun errore in console): mai ascoltato con casse vere, né provato con la pianola; non ripete su un intervallo («Ripeti» non vale qui)
+async function listen() {
+  blockedStart = false;
+  stop();
+  const seq = ++startSeq;
+  const fromBeat = fromBeatNow(), toBeat = toBeatNow(), bpm = Number($('bpm').value);
+  if (!T.firstGroup(targets, fromBeat, toBeat).length) { setStatus(`${fromBar === toBar ? 'Nella battuta ' + fromBar : 'Dalla battuta ' + fromBar + ' alla ' + toBar} non ci sono note da suonare: scegli un'altra battuta.`); return; }
+  if (!(bpm >= 20 && bpm <= 300)) { setStatus('BPM non valido: scrivi un numero tra 40 e 160.'); return; }
+  $('chips').innerHTML = '';
+  running = true; listenRun = { pending: true };
+  syncButtons();
+  showBeats(true);
+  setStatus('Attivo l\'audio…');
+  const ctx = await audioReady();
+  if (seq !== startSeq) return;
+  if (!ctx) {
+    stop();
+    const gesto = navigator.userActivation && navigator.userActivation.hasBeenActive;
+    blockedStart = gesto ? false : 'listen';
+    setStatus(gesto ? 'L\'audio del computer non si attiva (dispositivo lento o occupato): riprova tra un attimo.' : 'Audio bloccato dal browser: clicca sulla pagina o premi un tasto del PC, l\'ascolto riparte da solo.');
+    return;
+  }
+  await audioSettled(ctx);
+  if (seq !== startSeq) return;
+  const beatMs = 60000 / bpm, countBeats = Math.min(8, Math.max(1, Math.floor(Number($('countn').value)) || 4));
+  const { a0, firstClickMs } = audioClock(0);
+  clickBus = ctx.createGain(); clickBus.connect(ctx.destination); applyMetro();
+  scheduleClicks(a0, beatMs, countBeats, fromBeat, toBeat);
+  scheduleNotes('all', a0, beatMs, countBeats, fromBeat, toBeat, bpm);
+  listenRun = { firstClickMs, startMs: firstClickMs + countBeats * beatMs - fromBeat * beatMs, endMs: firstClickMs + (countBeats + toBeat - fromBeat) * beatMs, beatMs, countBeats, fromBeat, toBeat };
+  countIn = { firstClickMs, beatMs, countBeats };
+  log(`Ascolto: ${ex.name}, ${bpm} BPM, dalla battuta ${fromBar} alla ${toBar}, conta ${countBeats}, metronomo ${$('metro').checked ? 'sì' : 'no'}`);
+  setStatus(`Ascolto: dopo la conta suona ${ex.name}. Puoi suonarci sopra, non ti valuto.`);
+  showCount(String(countBeats));
+  requestAnimationFrame(listenLoop);
+}
+// A ogni fotogramma dell'ascolto: conta e «Via!», note che suonano (colorate sullo spartito e illuminate sulla tastiera), cursore; alla fine dell'intervallo si ferma da solo.
+function listenLoop() {
+  const L = listenRun;
+  if (!running || !L || L.pending) return;
+  const now = performance.now();
+  if (now >= L.endMs) { endListen(); return; }
+  const n = T.countdownAt(now, L.firstClickMs, L.beatMs, L.countBeats);
+  if (n > 0) showCount(String(n));
+  else if (now < L.firstClickMs + L.countBeats * L.beatMs + 700) showCount('Via!', true);
+  else { countIn = null; showCount(''); }
+  const beat = T.beatAt(now, L.startMs, L.beatMs), key = beat < L.fromBeat ? '' : T.playingTargets(targets, beat).join(',');
+  if (key !== listenKey) { listenKey = key; renderScore(); } else placePlayhead(now);
+  updateGuide(now);
+  requestAnimationFrame(listenLoop);
+}
+function endListen() {
+  stop();
+  renderScore();
+  setStatus('Ascolto finito. Ora provaci tu: «Inizia».');
+}
+
 function stop() {
   startSeq++; collectLog = false;
-  running = false; session = null; countIn = null; loopRun = null;
+  running = false; session = null; countIn = null; loopRun = null; listenRun = null; listenKey = '';
   $('result').hidden = true;
   stopClicks();
   showBeats(false);
@@ -1794,6 +1923,8 @@ function scheduleLapClicks(n) {
     clickOscs.push(o);
     o.onended = () => { const i = clickOscs.indexOf(o); if (i >= 0) clickOscs.splice(i, 1); };
   });
+  const t = T.lapTiming(n, L.p);
+  scheduleNotes($('plays').value, L.a0, L.p.beatMs, (t.goMs - L.p.firstMs) / L.p.beatMs, L.p.fromBeat, L.p.toBeat, L.bpm);
 }
 function resetLaps() { lapList = []; renderLaps(); }
 function renderLaps() {
@@ -1915,6 +2046,7 @@ function noteOn(midi, t, src) {
     return;
   }
   if (rs === 'done') { log(`${src}: ${T.noteNameBoth(midi)} (${midi}) primo e ultimo tasto insieme: ricomincio${running ? ' (prova in corso interrotta, non si salva)' : ''}`); start(); return; }
+  if (listenRun) return;
   const starter = !running && T.startsOn(session, targets, midi, fromBeatNow(), toBeatNow());
   if (starter) { start(); log(`${src}: ${T.noteNameBoth(midi)} (${midi}) prima nota: parto (${mode}, ${targets.length} note)`); }
   if (!running || !session) {
@@ -1989,6 +2121,35 @@ function showTab(name) {
 $('tabbtn-pratica').onclick = () => showTab('pratica');
 $('tabbtn-teoria').onclick = () => showTab('teoria');
 $('tabbtn-guida').onclick = () => showTab('guida');
+
+// ---------- Lingua
+// Un solo elemento per ora (italiano): per aggiungere una lingua basta una voce in LANGS (codice BCP 47, nome nella lingua stessa, bandiera SVG).
+//TODO: traduzione non fatta: tutti i testi (pagina, Guida, Teoria, messaggi) sono in italiano nel codice; per più lingue servono un dizionario per codice, `data-i18n` o una funzione `tr()`, la lingua in `sanitizeSettings`/`saveSettings` e i nomi delle note (sillabe) per lingua
+const FLAG_IT = '<svg viewBox="0 0 3 2" aria-hidden="true"><rect width="1" height="2" fill="#009246"/><rect x="1" width="1" height="2" fill="#fff"/><rect x="2" width="1" height="2" fill="#ce2b37"/></svg>';
+const LANGS = [{ code: 'it', name: 'Italiano', flag: FLAG_IT }];
+let lang = LANGS[0].code;
+function setLang(code) {
+  const l = LANGS.find((x) => x.code === code) || LANGS[0];
+  lang = l.code;
+  document.documentElement.lang = l.code;
+  $('langbtn').innerHTML = l.flag;
+  $('langbtn').setAttribute('aria-label', 'Lingua: ' + l.name);
+  $('langbtn').title = 'Lingua: ' + l.name;
+  $('langmenu').innerHTML = LANGS.map((x) => `<button type="button" class="langitem" role="menuitemradio" aria-checked="${x.code === lang}" data-lang="${x.code}">${x.flag}<span>${x.name}</span></button>`).join('');
+}
+function langMenu(open) {
+  $('langmenu').hidden = !open;
+  $('langbtn').setAttribute('aria-expanded', String(open));
+  if (open) $('langmenu').querySelector('[aria-checked=true]')?.focus();
+}
+$('langbtn').onclick = () => langMenu($('langmenu').hidden);
+$('langmenu').addEventListener('click', (e) => {
+  const b = e.target.closest('.langitem');
+  if (b) { setLang(b.dataset.lang); langMenu(false); $('langbtn').focus(); }
+});
+$('langmenu').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); langMenu(false); $('langbtn').focus(); } });
+document.addEventListener('click', (e) => { if (!$('langmenu').hidden && !e.target.closest('.lang')) langMenu(false); });
+setLang(lang);
 
 function applyChordHl() {
   document.querySelectorAll('#keyboard .chord').forEach((g) => g.classList.remove('chord'));
@@ -2169,14 +2330,15 @@ addEventListener('pointerdown', () => ensureAudio(), { once: true });
 addEventListener('keydown', () => ensureAudio(), { once: true });
 // Se la prova è stata bloccata perché l'audio non aveva ancora avuto un gesto, il primo clic/tasto la fa ripartire (R e il pulsante Inizia hanno già il loro avvio).
 function resumeBlocked(e) {
-  if (!blockedStart || tab !== 'pratica' || (e.type === 'keydown' && (e.key === 'r' || e.key === 'R' || e.key === 'Escape')) || e.target.closest?.('#go, #stop')) return;
+  if (!blockedStart || tab !== 'pratica' || (e.type === 'keydown' && (e.key === 'r' || e.key === 'R' || e.key === 'Escape')) || e.target.closest?.('#go, #stop, #listen')) return;
   ensureAudio();
-  start();
+  (blockedStart === 'listen' ? listen : start)();
 }
 addEventListener('pointerup', resumeBlocked);
 addEventListener('keydown', resumeBlocked);
 $('stop').onclick = () => { stop(); renderScore(); setStatus('Fermato. ' + idleStatus()); };
 $('go').onclick = start;
+$('listen').onclick = listen;
 addEventListener('keydown', (e) => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || tab !== 'pratica' || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
   if (e.key === 'r' || e.key === 'R') start();
@@ -2722,7 +2884,7 @@ function saveSettings() {
   if (restoring) return;
   const open = {};
   sections().forEach((d) => { open[sectionName(d)] = d.open; });
-  const data = { exercise: SPARTITI[Number($('exercise').value)].name, mode: $('mode').value, bpm: Number($('bpm').value), tol: Number($('tol').value), calib: Number($('calib').value), count: Number($('countn').value),
+  const data = { exercise: SPARTITI[Number($('exercise').value)].name, mode: $('mode').value, bpm: Number($('bpm').value), tol: Number($('tol').value), calib: Number($('calib').value), count: Number($('countn').value), plays: $('plays').value,
     metro: $('metro').checked, sound: $('sound').checked, guide: $('guide').checked, keys: Number($('keys').value), tab, topic, open,
     loop: $('loop').checked, loopGap: Math.floor(Number($('loopgap').value)), info: infoOn() };
   // l'intervallo vale per lo spartito caricato: mentre ne carica un altro non si salva quello vecchio
@@ -2740,6 +2902,7 @@ function restoreSettings() {
   if (c.tol !== undefined) { $('tol').value = c.tol; $('tolv').textContent = c.tol; }
   if (c.calib !== undefined) $('calib').value = c.calib;
   if (c.count !== undefined) $('countn').value = c.count;
+  if (c.plays) $('plays').value = c.plays;
   ['metro', 'sound', 'guide', 'loop'].forEach((k) => { if (c[k] !== undefined) $(k).checked = c[k]; });
   if (c.loopGap !== undefined) $('loopgap').value = c.loopGap;
   $('gapbox').hidden = !$('loop').checked;

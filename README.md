@@ -34,6 +34,7 @@ Elenco di tutto ciò che Pianotrainer fa oggi (la spiegazione per chi suona è n
 - **Teoria**
   - Nomi delle note, tastiera e pentagramma, durate e pause, punto/legatura/trave, tempo e battute, accordi (17 tipi, rivolti, due righi), intervalli, scale, tonalità e armature (cerchio delle quinte), dinamiche e segni.
 - **Guida**: scheda con le istruzioni d'uso di tutte le funzionalità.
+- **Lingua**: pulsante con la bandiera in alto a destra, sopra le schede; per ora solo italiano, la struttura (`LANGS` in `index.html`) è pronta per altre lingue ma i testi non sono ancora traducibili (vedi `SOSPESI.md`).
 - **Dati e server**
   - Impostazioni salvate nel browser; progressi e prove su browser (localStorage, IndexedDB) e, col server, in SQLite (`data/pianotrainer.db`) con sincronizzazione tra macchine.
   - Funziona offline (librerie in `vendor/`), anche con Docker (codice montato, modifiche visibili con un ricarico).
