@@ -7,6 +7,7 @@
 <style>
   :root {
     --ok:#00a040; --early:#ff8f00; --late:#8e24aa; --bad:#d50000; --cur:#1e5eff;
+    --info:#db2777; /* selezione della modalità «Più informazioni»: nessun significato di tempo (tienilo uguale a INFO_COLOR in JS) */
     --bg:#f3f4f6; --surface:#fff; --text:#15171c; --muted:#6b7280; --line:#e3e5ea; --ink:#15171c;
     --radius:16px; --shadow:0 1px 2px rgba(16,24,40,.05), 0 4px 16px rgba(16,24,40,.06);
   }
@@ -75,6 +76,20 @@
   .mini { display: flex; align-items: center; gap: 8px; font-size: .9rem; font-weight: 600; color: var(--muted); }
   .mini input[type=number] { width: 76px; }
   .hintline { display: block; margin-top: 10px; }
+  details.sec > summary .infotoggle { flex: none; min-height: 44px; align-items: center; gap: 10px; font-size: .85rem; font-weight: 600; white-space: nowrap; color: var(--muted); }
+  #infohint { display: block; margin: 8px 0 0; }
+  #infohint[hidden], .infopanel[hidden] { display: none; }
+  .infopanel { margin-top: 12px; padding: 14px 16px; border: 2px solid var(--info); border-radius: 12px; background: #fff; }
+  .infohead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .infohead h3 { margin: 0; font-size: 1.15rem; letter-spacing: -.01em; }
+  .infohead button { flex: none; padding: 0 18px; }
+  dl.inforows { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 12px 0 0; }
+  dl.inforows dt { font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding-top: .3em; }
+  dl.inforows dd { margin: 0; overflow-wrap: anywhere; }
+  .infopanel .kbbox { margin-top: 12px; }
+  .kbbox .kw.info-hl rect { fill: #fbcfe8; stroke: var(--info); stroke-width: 2.5; }
+  .kbbox .kb.info-hl rect { fill: var(--info); }
+  .kbbox .kw.info-hl text { fill: #831843; }
   #score svg { cursor: pointer; }
   #score { touch-action: pan-y pinch-zoom; -webkit-user-select: none; user-select: none; }
   .mini.switch { min-height: 44px; align-items: center; gap: 10px; cursor: pointer; }
@@ -228,6 +243,10 @@
     h1 { font-size: 1.35rem; }
     select, input[type=number] { font-size: 16px; }
     .actions button { flex: 1; }
+    details.sec > summary:has(.infotoggle) .infotoggle { order: 2; margin-left: auto; }
+    details.sec > summary:has(.infotoggle) .legend.notes { order: 3; flex-basis: 100%; margin-left: 0; }
+    dl.inforows { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    dl.inforows dd { margin-bottom: 10px; }
     .tabs button { flex: 1; padding: 0 12px; }
     #status { font-size: 1.1rem; }
     .beat { width: 40px; height: 40px; }
@@ -300,8 +319,14 @@
 </section>
 
 <details class="card sec" open>
-<summary><h2>Spartito</h2><div class="legend notes"><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--ok)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>a tempo</span><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--early)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>presto</span><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--late)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>tardi</span><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--bad)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>sbagliata / mancata</span></div></summary>
+<summary><h2>Spartito</h2><div class="legend notes"><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--ok)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>a tempo</span><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--early)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>presto</span><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--late)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>tardi</span><span><svg viewBox="0 0 12 22" aria-hidden="true" fill="var(--bad)"><ellipse cx="4.5" cy="18" rx="4.3" ry="3.1" transform="rotate(-20 4.5 18)"/><rect x="7.9" y="2" width="1.5" height="16"/></svg>sbagliata / mancata</span></div><label class="switch infotoggle"><input id="info" type="checkbox" role="switch" autocomplete="off"><span>Più informazioni</span></label></summary>
+  <small id="infohint" hidden>Modalità informazioni: tocca una nota, un accordo, una battuta, la chiave, l'armatura, il tempo o una dinamica per saperne di più (non cambia la prova). Per scegliere le battute da cui partire spegni «Più informazioni».</small>
   <div id="score"></div>
+  <section id="infopanel" class="infopanel" role="region" aria-labelledby="infotitle" aria-live="polite" tabindex="-1" hidden>
+    <div class="infohead"><h3 id="infotitle"></h3><button type="button" id="infoclose" class="stop" aria-label="Chiudi il dettaglio">Chiudi</button></div>
+    <dl id="inforows" class="inforows"></dl>
+    <div id="infokb" class="kbbox" hidden></div>
+  </section>
   <details class="logbox" id="chipsbox" open>
     <summary>Dettaglio note</summary>
     <div id="chips"></div>
@@ -453,6 +478,8 @@ let anchors = [], staveYs = [], playEl = null, beatEls = [], lastBeatKey = '';
 let fromBar = 1, toBar = 1, barStarts = [0], bars = null, countShown = '';
 // Ripeti: giri sull'intervallo fromBar..toBar (inclusa). loopRun = { lap (da 0), recorded, p (tempi, solo a tempo), a0, scheduled, bpm, tolMs } mentre la ripetizione è in corso; lapList = punteggi dei giri della ripetizione (anche dopo lo stop, finché non ne parte un'altra).
 let loopRun = null, lapList = [];
+// Dati di OSMD per «Più informazioni» (osmdInfoData): { fifths, mode, clefs, hits, extras } per lo spartito caricato, null per quelli disegnati con VexFlow.
+let osmdInfo = null;
 let beamSegs = [];
 
 // ---------- Esercizio e spartito
@@ -469,8 +496,9 @@ async function loadExercise() {
     ex = entry; measures = null; bassMeasures = null;
     ({ targets, anchors, staveYs, playEl, totalBeats, bars, barStarts } = L);
     osmdEls = L.els; osmdPainted = []; beamSegs = L.beamSegs;
+    osmdInfo = L.info;
   } else {
-    ex = entry;
+    ex = entry; osmdInfo = null;
     measures = T.parseExercise(ex.score);
     bassMeasures = ex.bass ? T.parseExercise(ex.bass) : null;
     targets = T.buildTargets(measures, bassMeasures);
@@ -478,7 +506,7 @@ async function loadExercise() {
     barStarts = measures.map((m) => m[0].beat); bars = null;
   }
   fromBar = 1; toBar = barStarts.length; $('from').value = 1; $('from').max = barStarts.length; $('to').value = toBar; $('to').max = barStarts.length;
-  resetLaps();
+  resetLaps(); infoClose();
   $('bpm').value = ex.bpm;
   buildBeats();
   renderKeyboard();
@@ -558,14 +586,14 @@ async function loadOsmd(entry, seq) {
       rows.forEach((r) => anchors.push(...T.bridgeAnchors(r.map((mi) => per[mi]), r.length)));
       staveYs = boxes.map((b) => ({ top: b.top + 4, bottom: b.bottom - 4 }));
     } else anchors = [];
-    tg.forEach((t) => {
+    tg.forEach((t, ti) => {
       const g = info[t.step].gnotes.find((gn, k) => steps[t.step].notes[k].staff === t.staff && !steps[t.step].notes[k].rest);
       const b = boxes[info[t.step].measure].staves[t.staff - 1];
       if (!g || !b) return;
       const x = X(g);
-      if (t.chord && t.part === 'bass') { const sym = T.chordSymbol(t.midis); if (sym) noteLabel(svg, x, b.top - 6, sym, true, '17'); }
-      noteLabel(svg, x, b.bottom + 14, t.midis.map(T.noteName).join('+'), true);
-      noteLabel(svg, x, b.bottom + 27, t.midis.map(T.noteNameIt).join('+'), false);
+      if (t.chord && t.part === 'bass') { const sym = T.chordSymbol(t.midis); if (sym) noteLabel(svg, x, b.top - 6, sym, true, '17', ti); }
+      noteLabel(svg, x, b.bottom + 14, t.midis.map(T.noteName).join('+'), true, undefined, ti);
+      noteLabel(svg, x, b.bottom + 27, t.midis.map(T.noteNameIt).join('+'), false, undefined, ti);
     });
   }
   const beamSegs = beamParts(svg, els);
@@ -575,7 +603,8 @@ async function loadOsmd(entry, seq) {
   svg.appendChild(pl);
   const last = sm[sm.length - 1];
   const r6 = (x) => Math.round(x * 1e6) / 1e6;
-  return { targets: tg, els, beamSegs, anchors, staveYs, playEl: pl, bars: boxes ? boxes.map((b) => ({ left: b.left, right: b.right, top: b.top, bottom: b.bottom })) : null, barStarts: sm.map((m) => r6(m.AbsoluteTimestamp.RealValue * 4)), totalBeats: (last.AbsoluteTimestamp.RealValue + last.Duration.RealValue) * 4 };
+  const infoData = osmdInfoData(osmd, tg, steps, info, boxes);
+  return { info: infoData, targets: tg, els, beamSegs, anchors, staveYs, playEl: pl, bars: boxes ? boxes.map((b) => ({ left: b.left, right: b.right, top: b.top, bottom: b.bottom })) : null, barStarts: sm.map((m) => r6(m.AbsoluteTimestamp.RealValue * 4)), totalBeats: (last.AbsoluteTimestamp.RealValue + last.Duration.RealValue) * 4 };
 }
 
 // Nelle note legate l'asta e la trave non stanno nel gruppo della nota: sono elementi a parte (path.vf-stem fuori da .vf-stavenote e path.vf-beam).
@@ -823,8 +852,9 @@ function updateGuide(now) {
   if (t) revealIn(box, t);
 }
 
-function noteLabel(svg, x, y, text, bold, size) {
+function noteLabel(svg, x, y, text, bold, size, tag) {
   const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  if (tag !== undefined) t.setAttribute('data-t', tag);
   t.setAttribute('x', x); t.setAttribute('y', y); t.setAttribute('text-anchor', 'middle');
   t.setAttribute('font-size', size || '11'); t.setAttribute('font-weight', bold ? '700' : '400');
   t.setAttribute('fill', bold ? '#333' : '#777'); t.setAttribute('font-family', 'system-ui, sans-serif');
@@ -1219,6 +1249,148 @@ function finish() {
   showResult(g, rec);
   renderScore(); renderChips();
 }
+
+// ---------- Più informazioni: clic/tocco su un elemento dello spartito = pannello di dettaglio, al posto di scegliere la battuta di partenza (interruttore in alto a destra della sezione Spartito)
+// Le frasi su note, accordi, battute e simboli sono scritte da trainer.js (noteInfo, chordDetail, barInfo, symbolInfo: testate); qui solo il collegamento con lo SVG di OSMD. Il pannello non tocca la prova: legge solo `targets`, i dati di OSMD letti al caricamento e la tastiera scelta.
+// Non provato con la pianola vera né su telefono vero; limiti: per gli spartiti `score` (VexFlow) solo le battute; le articolazioni compaiono solo nel pannello della nota a cui si riferiscono (nessun clic diretto sul segno; la dinamica si può toccare), le dinamiche sono cercate per rigo e poi su tutti i righi.
+//TODO: clic diretto sui segni di articolazione, sulle legature e sulle pause (oggi non sono bersagli); gli spartiti `score` (VexFlow) non danno informazioni sulle note; nomi dei gradi solo in tonalità maggiore o minore naturale (nessuna scala armonica/melodica); verificato su tutto solo in Chromium headless
+const INFO_COLOR = '#db2777';
+let infoSel = null;
+
+// Dati letti da OSMD per le informazioni: armatura e modo (primo gruppo di istruzioni), chiave di ogni rigo, per ogni bersaglio dito/articolazioni/dinamica e la posizione nello SVG (hits).
+function osmdInfoData(osmd, tg, steps, info, boxes) {
+  const out = { fifths: null, mode: 'major', clefs: [], hits: tg.map(() => null), extras: tg.map(() => ({ finger: null, articulations: [], dynamic: null })) };
+  const ns = window.opensheetmusicdisplay, sm = osmd.Sheet.SourceMeasures;
+  try {
+    (sm[0].FirstInstructionsStaffEntries || []).forEach((se, st) => (se ? se.Instructions : []).forEach((ins) => {
+      if ('keyType' in ins && out.fifths === null) { out.fifths = ins.keyType; out.mode = ins.mode === 1 ? 'minor' : 'major'; }
+      if ('clefType' in ins) out.clefs[st] = ['G', 'F', 'C'][ins.clefType] || null;
+    }));
+  } catch (e) { console.warn('[INFO] armatura e chiavi non lette da OSMD', e.message); }
+  const dyn = { all: [], byStaff: {} };
+  try {
+    sm.forEach((m) => (m.staffLinkedExpressions || []).forEach((list, st) => (list || []).forEach((e) => {
+      const d = e.instantaneousDynamic;
+      if (!d || !e.AbsoluteTimestamp) return;
+      const item = { at: e.AbsoluteTimestamp.RealValue * 4, id: ns.DynamicEnum[d.dynamicEnum] };
+      dyn.all.push(item); (dyn.byStaff[st] = dyn.byStaff[st] || []).push(item);
+    })));
+  } catch (e) { console.warn('[INFO] dinamiche non lette da OSMD', e.message); }
+  tg.forEach((t, i) => {
+    try {
+      const gs = info[t.step].gnotes.filter((gn, k) => { const n = steps[t.step].notes[k]; return n.staff === t.staff && !n.rest && !n.tiedFrom; });
+      const ves = [...new Set(gs.map((g) => g.sourceNote && g.sourceNote.ParentVoiceEntry).filter(Boolean))];
+      const fingers = ves.flatMap((ve) => ve.TechnicalInstructions.filter((x) => x.type === 0).map((x) => x.value));
+      out.extras[i] = {
+        finger: fingers.length ? [...new Set(fingers)].join('-') : null,
+        articulations: [...new Set(ves.flatMap((ve) => ve.Articulations.map((a) => ns.ArticulationEnum[a.articulationEnum])).filter(Boolean))],
+        dynamic: T.dynamicAt((dyn.byStaff[t.staff - 1] || []).length ? dyn.byStaff[t.staff - 1] : dyn.all, t.beat),
+      };
+      const g = gs[0], b = boxes && boxes[info[t.step].measure].staves[t.staff - 1];
+      if (g && b) out.hits[i] = { cx: g.PositionAndShape.AbsolutePosition.x * 10, top: b.top, bottom: b.bottom };
+    } catch (e) { console.warn('[INFO] dati della nota ' + i + ' non letti da OSMD', e.message); }
+  });
+  return out;
+}
+
+const infoCtx = () => ({ fifths: osmdInfo && osmdInfo.fifths !== null ? osmdInfo.fifths : undefined, mode: osmdInfo ? osmdInfo.mode : 'major', beatsPerBar: ex.beatsPerBar, barStarts, keys: Number($('keys').value) });
+
+// L'elemento sotto il clic (coordinate della finestra): la nota (o il suo nome/sigla) o il simbolo più vicino entro 22 px (bersaglio da 44 px), altrimenti la battuta.
+function infoHit(e) {
+  const svg = $('score').querySelector('svg');
+  if (!svg) return null;
+  const x = e.clientX, y = e.clientY, R = 22;
+  const dist = (r) => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+  let best = null;
+  const cand = (hit, d, pref) => { if (d <= R && (!best || d < best.d || (d === best.d && pref))) best = { hit, d }; };
+  if (ex.xml && osmdInfo) {
+    targets.forEach((t, i) => {
+      const rs = osmdEls[i].map((g) => g.getBoundingClientRect()).filter((r) => r.width);
+      if (rs.length) cand({ kind: 'note', i }, Math.min(...rs.map(dist)), true);
+    });
+    svg.querySelectorAll('text[data-t]').forEach((el) => cand({ kind: 'note', i: Number(el.getAttribute('data-t')) }, dist(el.getBoundingClientRect()), false));
+    svg.querySelectorAll('.osmd-dynamic').forEach((el) => cand({ kind: 'symbol', which: 'dynamic', el }, dist(el.getBoundingClientRect()), false));
+    svg.querySelectorAll('.vf-clef, .vf-keysignature, .vf-timesignature').forEach((el) => {
+      const m = /^osmd-m(\d+)-(\d+)$/.exec((el.closest('g[id^="osmd-m"]') || {}).id || '');
+      const which = el.classList.contains('vf-clef') ? 'clef' : el.classList.contains('vf-keysignature') ? 'key' : 'time';
+      cand({ kind: 'symbol', which, el, bar: m ? Number(m[1]) : 0, staff: m ? Number(m[2]) : 0 }, dist(el.getBoundingClientRect()), false);
+    });
+  }
+  if (best) return best.hit;
+  const ctm = svg.getScreenCTM();
+  if (!bars || !ctm) return null;
+  const pt = svg.createSVGPoint(); pt.x = x; pt.y = y;
+  const p = pt.matrixTransform(ctm.inverse()), i = T.barAt(bars, p.x, p.y, 30);
+  return i >= 0 ? { kind: 'bar', i } : null;
+}
+
+function clearInfoMark() { document.querySelectorAll('#score .infomark').forEach((el) => el.remove()); }
+// Riquadro rosa (non è un colore dei tempi) intorno all'elemento scelto, in coordinate dello SVG.
+function drawInfoMark(r) {
+  clearInfoMark();
+  const svg = $('score').querySelector('svg');
+  if (!svg || !r) return;
+  const el = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  el.setAttribute('class', 'infomark'); el.setAttribute('x', r.x); el.setAttribute('y', r.y); el.setAttribute('width', r.w); el.setAttribute('height', r.h); el.setAttribute('rx', 6);
+  el.setAttribute('fill', INFO_COLOR); el.setAttribute('fill-opacity', '.10'); el.setAttribute('stroke', INFO_COLOR); el.setAttribute('stroke-width', '2'); el.setAttribute('pointer-events', 'none');
+  svg.insertBefore(el, svg.firstChild);
+}
+
+// Pannello: titolo, righe etichetta/testo e, se ci sono note, una tastiera con i loro tasti illuminati (rosa).
+function renderInfoPanel(d, midis) {
+  $('infotitle').textContent = d.title;
+  const dl = $('inforows');
+  dl.textContent = '';
+  d.rows.forEach(([k, v]) => {
+    const dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = k; dd.textContent = v;
+    dl.append(dt, dd);
+  });
+  $('infopanel').hidden = false;
+  const kb = $('infokb'), n = Number($('keys').value);
+  kb.hidden = !midis.length;
+  if (midis.length) {
+    buildKeyboard(kb, n, false, midis[Math.floor(midis.length / 2)]);
+    midis.forEach((m) => kb.querySelectorAll(`[data-midi="${m}"]`).forEach((g) => g.classList.add('info-hl')));
+  }
+}
+
+function showInfo(hit) {
+  if (!hit) return;
+  infoSel = hit;
+  const ctx = infoCtx(), svg = $('score').querySelector('svg');
+  let d, midis = [], mark = null;
+  if (hit.kind === 'note') {
+    const t = targets[hit.i], x = osmdInfo.extras[hit.i], h = osmdInfo.hits[hit.i];
+    let prev = null;
+    for (let j = hit.i - 1; j >= 0 && !prev; j--) if (targets[j].part === t.part && targets[j].staff === t.staff && targets[j].beat < t.beat && !targets[j].chord) prev = { midi: targets[j].midi };
+    const c = { ...ctx, prev, finger: x.finger, articulations: x.articulations, dynamic: x.dynamic, clef: osmdInfo.clefs[t.staff - 1] || undefined };
+    d = t.chord ? T.chordDetail(t, c) : T.noteInfo(t, c);
+    midis = t.midis;
+    if (h) { const up = t.chord && t.part === 'bass' ? 28 : 12; mark = { x: h.cx - 16, y: h.top - up, w: 32, h: h.bottom - h.top + up + 34 }; }
+  } else if (hit.kind === 'symbol') {
+    const clef = osmdInfo.clefs[hit.staff] || undefined;
+    const dyn = hit.which === 'dynamic' ? T.dynamicInfo(hit.el.textContent.trim()) : null;
+    const s = dyn ? { title: `Dinamica: ${dyn.id} (${dyn.name})`, text: `${dyn.text}. Vale per le note che seguono, fino alla prossima dinamica.` } : T.symbolInfo(hit.which, { clef, fifths: ctx.fifths, mode: ctx.mode, timeSig: ex.timeSig });
+    d = s ? { title: s.title, rows: [['Cos\'è', s.text]] } : { title: 'Simbolo', rows: [['Cos\'è', 'Nessuna spiegazione disponibile per questo simbolo.']] };
+    const b = hit.el.getBBox();
+    mark = { x: b.x - 4, y: b.y - 4, w: b.width + 8, h: b.height + 8 };
+  } else {
+    d = T.barInfo(targets, barStarts, totalBeats, hit.i + 1, ctx);
+    const b = bars && bars[hit.i];
+    if (b) mark = { x: b.left, y: b.top - 18, w: b.right - b.left, h: b.bottom - b.top + 52 };
+    midis = [];
+  }
+  renderInfoPanel(d, midis);
+  if (svg) drawInfoMark(mark);
+}
+
+function infoClose() { infoSel = null; $('infopanel').hidden = true; clearInfoMark(); }
+function applyInfoMode() { $('infohint').hidden = !infoOn(); if (!infoOn()) infoClose(); }
+$('info').onchange = applyInfoMode;
+$('infoclose').onclick = () => { infoClose(); };
+$('infopanel').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); infoClose(); } });
+$('score').addEventListener('click', (e) => { if (infoOn()) showInfo(infoHit(e)); });
 
 // ---------- Ripeti: giri su un intervallo di battute
 // Ogni giro è una sessione nuova (colori e punteggio da zero). Aspetta: il giro dopo parte appena finito quello prima. A tempo: i giri seguono l'orologio (T.lapTiming): conta all'inizio, poi un respiro di `Respiro` battiti (mini-conta, 0 = nessuno) tra un giro e l'altro; i click dei giri si programmano due giri avanti.
@@ -2007,6 +2179,7 @@ renderChords();
 buildTopics();
 renderDurations();
 const saved = restoreSettings();
+applyInfoMode();
 loadLocalProgress(); updateScoreLabels(); loadRuns().then(restoreLog).then(syncProgress);
 loadExercise().then(() => {
   if (saved.bpm !== undefined) $('bpm').value = saved.bpm;
