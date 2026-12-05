@@ -857,7 +857,10 @@ function beamParts(svg, els) {
   return parts;
 }
 
+// OSMD non disegna in un contenitore nascosto (larghezza 0): se il caricamento è fallito con la scheda Pratica chiusa si rifà quando si riapre.
+let scoreFailedHidden = false;
 function scoreError(entry, e) {
+  scoreFailedHidden = $('tab-pratica').hidden;
   const msg = `Impossibile caricare lo spartito «${entry.name}»: ${e.message}. Se hai aperto il file direttamente, avvia il server locale (python3 -m http.server 8000) e apri http://localhost:8000.`;
   $('score').textContent = msg;
   setStatus(msg);
@@ -1845,6 +1848,7 @@ function showTab(name) {
   });
   renderKeyboard();
   saveSettings();
+  if (name === 'pratica' && scoreFailedHidden) { scoreFailedHidden = false; loadExercise(); }
 }
 $('tabbtn-pratica').onclick = () => showTab('pratica');
 $('tabbtn-teoria').onclick = () => showTab('teoria');
