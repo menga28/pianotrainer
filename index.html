@@ -72,13 +72,13 @@
   .ctrlmain { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
   .ctrlmain #go { min-width: 150px; font-size: 1.05rem; display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
   .ctrlmain #go::before { content: ""; width: 0; height: 0; border-left: 11px solid currentColor; border-top: 7px solid transparent; border-bottom: 7px solid transparent; }
-  .ctrlbar { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
-  .ctrlgroup { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 6px 16px; min-width: 0; background: #f8f9fb; border: 1px solid var(--line); border-radius: 14px; }
-  .ctrlgroup .gl { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
-  .ctrlbar .mini { gap: 8px; }
-  .ctrlbar .mini input[type=number] { width: 68px; text-align: center; padding-left: 8px; padding-right: 8px; }
-  .ctrlbar .mini.switch { gap: 10px; }
-  .ctrlbar .unit { font-weight: 500; }
+  .ctrlbar { display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 14px; margin-top: 14px; }
+  .ctrlgroup { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 22px; padding: 14px 16px 16px; min-width: 0; background: #f8f9fb; border: 1px solid var(--line); border-radius: 14px; }
+  .ctrlgroup .gl { flex-basis: 100%; margin: 0; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .ctrlbar .mini { flex-direction: column; align-items: flex-start; gap: 6px; font-size: .8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .ctrlbar .mini .inl { display: flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; font-size: .95rem; font-weight: 500; color: var(--text); }
+  .ctrlbar .mini input[type=number] { width: 76px; text-align: center; padding-left: 8px; padding-right: 8px; }
+  .ctrlbar .mini.switch { flex-direction: row; align-items: center; gap: 10px; min-height: 44px; font-size: .95rem; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--text); }
   .hintline { line-height: 1.5; color: var(--muted); }
   .statusrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }
   #status { font-size: 1.25rem; font-weight: 600; letter-spacing: -.01em; min-height: 1.5em; }
@@ -195,8 +195,10 @@
   table.lr td.num { text-align: right; }
   table.lr td.st-ok { color: var(--ok); font-weight: 600; } table.lr td.st-early { color: var(--early); font-weight: 600; }
   table.lr td.st-late { color: var(--late); font-weight: 600; } table.lr td.st-bad { color: var(--bad); font-weight: 600; }
-  .runsbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 4px 0 6px; }
-  .runsbar select { font-size: 16px; min-height: 44px; }
+  .runsbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 4px 0 10px; padding: 6px 16px; background: #f8f9fb; border: 1px solid var(--line); border-radius: 14px; }
+  .runsbar label { display: flex; align-items: center; gap: 10px; font-size: .9rem; font-weight: 600; color: var(--muted); }
+  .runsbar select { font-size: 16px; min-height: 44px; width: auto; }
+  .runsbar .lastmeta { margin: 0; }
   table.lr tr.pick { cursor: pointer; }
   table.lr tr.pick:hover td { background: #f6f7f9; }
   table.lr tr.pick.sel td { background: #eef3ff; font-weight: 600; }
@@ -229,13 +231,28 @@
   .tabs { display: flex; flex: 1; min-width: 0; gap: 6px; }
   .tabbar .tabadd { flex: none; width: 44px; padding: 0; font-size: 1.6rem; line-height: 1; background: #fff; color: var(--text); border-color: var(--line); }
   .importpanel[hidden], .importprobs[hidden], #importform[hidden], #scoreown[hidden], #importhint[hidden] { display: none; }
-  .importpanel h2 { margin: 0 0 8px; }
+  .importpanel h2 { margin: 0 0 8px; font-size: .8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  #importform { background: #f8f9fb; border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px 16px; margin-bottom: 4px; }
   .importpanel p { margin: 6px 0 10px; }
   .importprobs { margin: 6px 0 12px; padding-left: 22px; }
   .importprobs li { margin: 3px 0; overflow-wrap: anywhere; }
-  .importsummary { margin: 4px 0 14px; padding-left: 22px; }
+  .importsummary { margin: 0 0 14px; padding-left: 22px; }
   .importpanel .actions { margin-top: 14px; }
   .importpanel .err { color: var(--bad); }
+  #importdlg { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: 0 18px 50px rgba(0,0,0,.28); }
+  #importdlg::backdrop { background: rgba(20,24,33,.5); }
+  #importdlg h2 { margin: 0 0 8px; font-size: 1.15rem; }
+  #importdlg p { margin: 6px 0 12px; line-height: 1.5; }
+  #importdlg ul { margin: 6px 0 14px; padding-left: 22px; line-height: 1.5; }
+  #importdlg code { font-size: .9em; }
+  .dropzone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 100%; min-height: 150px; padding: 18px; text-align: center; background: #f8f9fb; color: var(--text); border: 2px dashed var(--muted); border-radius: 14px; font-weight: 500; }
+  .dropzone:hover:not(:disabled) { opacity: 1; background: #eef0f4; }
+  .dropzone.over { border-color: var(--ink); border-style: solid; background: #e6e9f0; }
+  .dropzone .dzbig { font-size: 1.05rem; font-weight: 700; }
+  .dropzone .dzsmall { font-size: .85rem; color: var(--muted); }
+  #importdlgerr { color: var(--bad); font-weight: 600; margin: 10px 0 0; }
+  #importdlgerr:empty { display: none; }
+  #importdlg .actions { margin-top: 14px; justify-content: flex-end; }
   .tabs button { background: #fff; color: var(--text); border-color: var(--line); }
   .tabs button[aria-selected=true] { background: var(--ink); color: #fff; border-color: var(--ink); }
   table.names { border-collapse: collapse; width: 100%; text-align: center; margin-bottom: 10px; }
@@ -268,9 +285,9 @@
   .chordlist .sym { font-size: 1.15rem; font-weight: 700; }
   .chordlist .nm { font-size: .9rem; }
   .chordlist .nt { font-size: .85rem; color: var(--muted); }
-  .chordinv { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
-  .chordinv button { padding: 0 16px; background: #fff; color: var(--text); border-color: var(--line); font-weight: 500; }
-  .chordinv button[aria-pressed=true] { border-color: #475569; box-shadow: inset 0 0 0 2px #475569; font-weight: 700; }
+  .chordinv { display: flex; flex-wrap: wrap; gap: 3px; padding: 3px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+  .chordinv button { flex: 1 1 auto; padding: 0 16px; min-height: 40px; background: transparent; color: var(--text); border-color: transparent; font-weight: 500; text-transform: none; letter-spacing: 0; }
+  .chordinv button[aria-pressed=true] { background: var(--ink); color: #fff; font-weight: 700; }
   .chordstaves { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 8px; align-items: flex-start; }
   .chordstaves .staffpick { display: block; width: 100%; max-width: 380px; text-align: left; padding: 8px 12px 4px; background: #fff; color: var(--text); border: 1px solid var(--line); font-weight: 500; }
   .chordstaves .staffpick[aria-pressed=true] { border-color: #475569; box-shadow: inset 0 0 0 2px #475569; }
@@ -301,8 +318,9 @@
   .foot { color: var(--muted); font-size: .85rem; margin: 4px 2px 0; }
 
   /* ===== Teoria: intervalli, scale, tonalità, tempo, dinamiche (inizio) ===== */
-  .thctl { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: flex-end; }
-  .thctl .kbfield { flex: 1 1 150px; }
+  .thctl { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px 20px; align-items: start; margin: 12px 0 4px; padding: 14px 16px 16px; background: #f8f9fb; border: 1px solid var(--line); border-radius: 14px; }
+  .thctl .kbfield { max-width: none; margin-top: 0; min-width: 0; }
+  @media (min-width: 769px) { .thctl .span2 { grid-column: span 2; } }
   .thinfo { margin: 10px 0 4px; font-size: .95rem; line-height: 1.55; }
   .thinfo p { margin: 4px 0; }
   .thwarn { margin: 6px 0 0; font-size: .9rem; color: var(--muted); }
@@ -382,12 +400,11 @@
     .setmain, .setpanels { grid-template-columns: minmax(0, 1fr); }
     .ctrlmain button { flex: 1 1 0; padding: 0 12px; min-width: 0; }
     .ctrlmain #go { flex: 1 1 100%; }
-    .ctrlgroup { flex: 1 1 100%; padding: 10px 14px; gap: 2px 14px; }
-    .ctrlgroup .gl { flex-basis: 100%; }
-    .ctrlgroup .mini { flex: 1 1 100%; justify-content: space-between; }
-    .ctrlgroup .mini.switch input { order: 2; }
-    .ctrlgroup .mini input[type=number] { margin-left: auto; }
-    .ctrlgroup .mini .unit { min-width: 3.8em; }
+    .ctrlbar { grid-template-columns: minmax(0, 1fr); }
+    .ctrlgroup { gap: 4px 14px; padding: 12px 14px; }
+    .ctrlbar .mini { flex: 1 1 100%; flex-direction: row; align-items: center; justify-content: space-between; }
+    .ctrlbar .mini.switch input { order: 2; }
+    .ctrlbar .mini .unit { min-width: 3.8em; }
     #status { font-size: 1.1rem; }
     .beat { width: 40px; height: 40px; }
   }
@@ -413,10 +430,29 @@
     <button id="tabbtn-teoria" role="tab" aria-selected="false" aria-controls="tab-teoria">Teoria</button>
     <button id="tabbtn-guida" role="tab" aria-selected="false" aria-controls="tab-guida">Guida</button>
   </div>
-  <!-- Non è una scheda: apre l'import di uno spartito da qualunque scheda (pannello qui sotto). -->
-  <button id="importbtn" type="button" class="tabadd" aria-label="Importa spartito" title="Importa spartito" aria-controls="importpanel" disabled>+</button>
+  <!-- Non è una scheda: apre il popup di import di uno spartito da qualunque scheda (popup e pannello qui sotto). -->
+  <button id="importbtn" type="button" class="tabadd" aria-label="Importa spartito" title="Importa spartito" aria-controls="importdlg" aria-haspopup="dialog" disabled>+</button>
   <input id="importfile" type="file" accept=".musicxml,.xml,.mxl,application/vnd.recordare.musicxml,application/vnd.recordare.musicxml+xml,text/xml,application/xml" hidden>
 </div>
+
+<dialog id="importdlg" aria-labelledby="importdlgtitle">
+  <h2 id="importdlgtitle">Importa spartito</h2>
+  <p>Carica un tuo spartito da un file <b>MusicXML</b>: <code>.musicxml</code> o <code>.xml</code>, oppure <code>.mxl</code> (il formato compresso di MuseScore). Un file alla volta, al massimo 2&nbsp;MB. In MuseScore: File &gt; Esporta &gt; MusicXML.</p>
+  <button type="button" id="dropzone" class="dropzone" aria-describedby="importdlgerr">
+    <span class="dzbig">Trascina qui il file</span>
+    <span class="dzsmall">oppure clicca per sceglierlo dal computer</span>
+  </button>
+  <p id="importdlgerr" role="alert"></p>
+  <p>Il file deve avere:</p>
+  <ul>
+    <li><b>battute complete</b> (anche la prima: niente anacrusi);</li>
+    <li><b>un solo tempo</b> in chiave, con un numero intero di quarti per battuta (4/4, 3/4, 6/8...);</li>
+    <li><b>un solo strumento</b> con uno o due righi e <b>una sola voce</b> per rigo;</li>
+    <li>niente ritornelli, note di abbellimento o percussioni.</li>
+  </ul>
+  <p>Se qualcosa non va, vedrai l'elenco dei motivi e non verrà salvato niente. Se va bene, scegli nome e BPM di partenza: lo spartito entra nella categoria «Miei».</p>
+  <div class="actions"><button type="button" id="importdlgcancel" class="stop">Annulla</button></div>
+</dialog>
 
 <section id="importpanel" class="card importpanel" role="region" aria-labelledby="importtitle" tabindex="-1" hidden>
   <h2 id="importtitle">Importa spartito</h2>
@@ -515,17 +551,16 @@
   <div class="ctrlbar">
     <div class="ctrlgroup">
       <span class="gl">Battute</span>
-      <label class="mini">Dalla battuta <input id="from" type="number" min="1" value="1" inputmode="numeric"></label>
-      <label class="mini">Alla battuta <input id="to" type="number" min="1" value="1" inputmode="numeric"></label>
+      <label class="mini"><span class="lab">Dalla battuta</span><span class="inl"><input id="from" type="number" min="1" value="1" inputmode="numeric"></span></label>
+      <label class="mini"><span class="lab">Alla battuta</span><span class="inl"><input id="to" type="number" min="1" value="1" inputmode="numeric"></span></label>
       <label class="mini switch" id="rangebox" title="Spento: si suona tutto il brano. Riacceso: tornano le battute scelte."><input id="rangeon" type="checkbox" role="switch" autocomplete="off" disabled><span>Selezione</span></label>
     </div>
     <div class="ctrlgroup">
       <span class="gl">Ripeti e conta</span>
       <label class="mini switch"><input id="loop" type="checkbox" role="switch" autocomplete="off"><span>Ripeti</span></label>
-      <label class="mini" id="gapbox" hidden>Respiro <input id="loopgap" type="number" min="0" max="4" value="1" inputmode="numeric"> <span class="unit">battiti</span></label>
-      <label class="mini">Conta <input id="countn" type="number" min="1" max="8" value="4" inputmode="numeric"> <span class="unit">battiti</span></label>
+      <label class="mini" id="gapbox" hidden><span class="lab">Respiro</span><span class="inl"><input id="loopgap" type="number" min="0" max="4" value="1" inputmode="numeric"> <span class="unit">battiti</span></span></label>
+      <label class="mini"><span class="lab">Conta</span><span class="inl"><input id="countn" type="number" min="1" max="8" value="4" inputmode="numeric"> <span class="unit">battiti</span></span></label>
     </div>
-  </div>
   </div>
   <small class="hintline">Tocca una battuta nello spartito per ripartire da lì, o trascina su più battute per sceglierne un intervallo («Ripeti» lo suona in ciclo, i giri non entrano nei record). Tasti: R = ricomincia, Esc = ferma. Dalla pianola, anche a metà brano: primo e ultimo tasto premuti insieme = ricomincia. A tempo la conta scende 4, 3, 2, 1: al «Via!» suoni la prima nota.</small>
 </section>
@@ -569,7 +604,6 @@
     <div class="tablewrap" id="lastnotes"></div>
     <details class="inner" id="lastevents"><summary>Tasti premuti</summary><div class="tablewrap" id="lasteventsbody"></div></details>
   </div>
-</details>
 </details>
 
 <details class="card sec" id="guidecard" open>
@@ -640,7 +674,7 @@
 <summary><h2>Ripetere alcune battute in loop</h2></summary>
 <ol>
   <li>Scegli le battute con i campi «Dalla battuta» e «Alla battuta», oppure <b>trascina sullo spartito</b>: una fascia grigia mostra l'intervallo (un clic singolo imposta solo la partenza).</li>
-  <li>Attiva <b>Ripeti</b>: l'intervallo gira in continuo, in «Aspetta» e a tempo.</li>
+  <li>Attiva <b>Ripeti</b>: l'intervallo gira in continuo, in «Aspetta», a tempo e anche con «Ascolta». Se lo accendi mentre stai provando o ascoltando, si riparte subito in ripetizione.</li>
   <li><b>Respiro</b> sono i battiti di pausa tra un giro e l'altro.</li>
   <li>L'interruttore <b>Selezione</b> toglie e rimette la selezione: spento si suona tutto il brano, riacceso tornano le stesse battute. Sceglierne altre la sostituisce.</li>
 </ol>
@@ -707,9 +741,9 @@
 
 <details class="card sec">
 <summary><h2>Importare uno spartito</h2></summary>
-<p>Il quadratino <b>+</b> accanto a «Guida» (si può usare da qualunque scheda) carica un tuo spartito da un file <b>MusicXML</b> (<code>.musicxml</code> o <code>.xml</code>; anche <code>.mxl</code>, il formato compresso di MuseScore, se il browser lo permette). In MuseScore: File &gt; Esporta &gt; MusicXML.</p>
+<p>Il quadratino <b>+</b> accanto a «Guida» (si può usare da qualunque scheda) apre una finestra che spiega che file serve: <b>trascina</b> il file sulla finestra oppure <b>clicca</b> l'area tratteggiata per sceglierlo dal computer. Serve un file <b>MusicXML</b> (<code>.musicxml</code> o <code>.xml</code>; anche <code>.mxl</code>, il formato compresso di MuseScore, se il browser lo permette). In MuseScore: File &gt; Esporta &gt; MusicXML.</p>
 <ol>
-  <li>Scegli il file. La pagina lo controlla come i brani già presenti: <b>battute complete</b> (anche la prima: l'anacrusi non c'è), <b>un solo tempo</b> in chiave con un numero intero di quarti per battuta (4/4, 3/4, 6/8...), <b>un solo strumento</b> con uno o due righi e <b>una sola voce</b> per rigo. Se qualcosa non va, vedi l'elenco dei motivi e non viene salvato niente.</li>
+  <li>Trascina o scegli il file (uno alla volta). La pagina lo controlla come i brani già presenti: <b>battute complete</b> (anche la prima: l'anacrusi non c'è), <b>un solo tempo</b> in chiave con un numero intero di quarti per battuta (4/4, 3/4, 6/8...), <b>un solo strumento</b> con uno o due righi e <b>una sola voce</b> per rigo. Se qualcosa non va, vedi l'elenco dei motivi e non viene salvato niente.</li>
   <li>Se il file va bene compare un riepilogo (battute, tempo, righi, note da suonare): scegli il <b>nome</b> (deve essere diverso da quello di ogni altro spartito, anche degli interni) e i <b>BPM</b> di partenza (proposto dal file, se lo indica), poi «Salva».</li>
   <li>Lo spartito compare nel menu «Spartito» di <b>Pratica</b>, nella categoria <b>Miei</b>, e si suona come gli altri (aspetta, a tempo, ripeti, statistiche).</li>
 </ol>
@@ -756,8 +790,10 @@
 <details class="card sec" open>
 <summary><h2>Accordi</h2></summary>
   <small>Un accordo sono tre o più note suonate <b>insieme</b>. La sigla sopra lo spartito dice quale: la lettera è la nota più grave (la tonica), il resto è il tipo. Da sola, «C» è Do maggiore (Do Mi Sol); «Cm» è minore, «Cdim» diminuito, «Caug» aumentato, «sus» sospeso, «6», «7», «9» aggiungono una sesta, una settima, una nona, «add9» una nona senza settima. Il tipo è dato dalla distanza in semitoni tra le note (la somma è il numero di tasti, bianchi e neri, che separa la tonica dall'ultima nota); la formula usa i gradi della scala (1 = tonica, b3 = terza minore, ecc.). Scegli una tonica, un tipo e un <b>rivolto</b>: le note compaiono sullo spartito dell'accordo e si illuminano sulla tastiera. Nello stato fondamentale la tonica è la nota più grave; in un rivolto le note sono le stesse ma la più grave è un'altra (la terza, la quinta o la settima) e la sigla lo dice con la barra: «C/E» è Do maggiore con il Mi al basso (primo rivolto), «C/G» con il Sol (secondo rivolto). Lo spartito qui sotto mostra l'accordo in due ottave: in chiave di violino (intorno al Do centrale, C4) e in chiave di basso (come l'accordo della mano sinistra in «Mouse in the House», C3 E3 G3); tocca un rigo per vedere le sue note illuminate sulla tastiera.</small>
-  <label class="field kbfield">Tonica <select id="chordroot"></select></label>
-  <div class="chordinv" id="chordinv" role="group" aria-label="Rivolto"></div>
+  <div class="thctl">
+    <label class="field kbfield">Tonica <select id="chordroot"></select></label>
+    <div class="field kbfield span2"><span>Rivolto</span><div class="chordinv" id="chordinv" role="group" aria-label="Rivolto"></div></div>
+  </div>
   <div id="chordinfo"></div>
   <div class="chordlist" id="chords"></div>
   <small>Nello spartito (e sopra l'accordo del basso in «Mouse in the House») la sigla compare per gli accordi di questa tabella, anche in rivolto (con il basso dopo la barra), purché le note siano tutte diverse (il Do due volte: nessun nome). Quando le stesse note hanno più nomi vale una regola fissa: se la nota più grave è la tonica di un tipo è lo stato fondamentale (Do Mi Sol La = C6, non Am7/C); altrimenti vince il tipo che sta prima nella tabella (Mi Sol La Do = Am7/E, non C6/E). L'accordo diminuito di settima e l'aumentato sono simmetrici: ogni rivolto è un altro accordo dello stesso tipo, quindi la sigla è sempre sul basso (Mi♭ Sol♭ La Do = Ebdim7). Anche i nomi seguono le regole degli accordi: la tonica ha il nome più usato (C, Db, D, Eb, E, F, F#, G, Ab, A, Bb, B) e ogni nota ha una lettera sola per grado, quindi Cm è C Eb G (non C D# G), Cdim è C Eb Gb e il dim7 ha anche la settima diminuita (C Eb Gb Bbb: «Si doppio bemolle», lo stesso tasto del La). Nel basso dopo la barra si scrive la nota con il suo nome (C/Eb) e, se avrebbe più di un bemolle, quello più comune (Cdim7/A). Nello spartito di un brano con l'armatura la tonica segue la scala del brano (Gb in Sol♭ maggiore). Se la tonica scelta è alta, con pochi tasti qualche nota può non esserci: te lo dice qui sopra.</small>
@@ -775,7 +811,9 @@
 <section class="topic" data-topic="tastiera" hidden>
 <details class="card sec" id="keyssec">
 <summary><h2>Numero di tasti</h2></summary>
-  <label class="field kbfield">Numero di tasti della pianola <select id="keys"></select></label>
+  <div class="thctl">
+    <label class="field kbfield">Numero di tasti della pianola <select id="keys"></select></label>
+  </div>
   <div id="kbinfo"></div>
 </details>
 </section>
@@ -806,7 +844,7 @@
   <small>Una <b>scala</b> è una fila di note che sale dalla <b>tonica</b> (la nota di partenza) alla stessa nota un'ottava sopra, con un disegno preciso di <b>toni</b> (T) e <b>semitoni</b> (S). Il semitono è la distanza più piccola, da un tasto al tasto vicino (bianco o nero); il tono ne vale due. I numeri sono i <b>gradi</b>: 1 è la tonica; «♭3» è la terza abbassata di un semitono rispetto alla scala maggiore, e così via. Scegli tonica e tipo: le note compaiono sullo spartito e si illuminano sulla tastiera (tonica scura, con il numero del grado).</small>
   <div class="thctl">
     <label class="field kbfield">Tonica <select id="scroot"></select></label>
-    <label class="field kbfield" style="max-width:300px">Tipo di scala <select id="sctype"></select></label>
+    <label class="field kbfield">Tipo di scala <select id="sctype"></select></label>
     <label class="field kbfield">Chiave <select id="scclef"><option value="treble">Violino (da C4)</option><option value="bass">Basso (da C3)</option></select></label>
   </div>
   <div class="thinfo" id="scinfo" aria-live="polite"></div>
@@ -826,7 +864,7 @@
 <summary><h2>Tonalità e armature</h2></summary>
   <small>Una <b>tonalità</b> è la scala su cui si regge un brano (tonica e note). Invece di scrivere ogni diesis o bemolle davanti alle note, si scrivono una volta sola all'inizio del rigo: è l'<b>armatura di chiave</b>. Le tonalità maggiori stanno su una fila di quinte, il <b>cerchio delle quinte</b>: salendo di una quinta (Do→Sol→Re…) si aggiunge un diesis; scendendo (Do→Fa→Si♭…) un bemolle. Ogni maggiore ha una <b>relativa minore</b>, con le stesse note e la stessa armatura, che parte dal sesto grado (Do maggiore e La minore: nessuna alterazione). Tocca una tonalità nel cerchio (esterno: maggiori, interno: minori relative) o scegli dall'elenco.</small>
   <div class="thctl">
-    <label class="field kbfield" style="max-width:300px">Tonalità maggiore <select id="kykey"></select></label>
+    <label class="field kbfield">Tonalità maggiore <select id="kykey"></select></label>
     <label class="field kbfield">Chiave <select id="kyclef"><option value="treble">Violino</option><option value="bass">Basso</option></select></label>
   </div>
   <div class="circlebox"><svg id="kycircle" viewBox="12 12 356 356" role="group" aria-label="Cerchio delle quinte"></svg></div>
@@ -853,7 +891,9 @@
 <summary><h2>Tempo e battute</h2></summary>
   <small>Lo spartito è diviso in <b>battute</b> da linee verticali. Il <b>tempo in chiave</b> (due numeri all'inizio) dice com'è fatta ogni battuta: il numero sopra quanti battiti, quello sotto di che valore (4 = semiminima, 8 = croma). In 4/4 ci sono 4 semiminime per battuta, in 3/4 tre, in 2/4 due; il primo battito è sempre il più forte. In 6/8 ci sono sei crome, ma si sentono come due battiti da tre crome: è un tempo <b>composto</b> (i battiti si dividono in tre, non in due). Scegli un tempo e i BPM (battiti al minuto).</small>
   <div class="thlist tmsig" id="tmsig"></div>
-  <label class="field kbfield" style="max-width:360px">BPM <input type="range" id="tmbpm" min="40" max="160" step="1" value="60" aria-describedby="tminfo"></label>
+  <div class="thctl">
+    <label class="field kbfield">BPM <input type="range" id="tmbpm" min="40" max="160" step="1" value="60" aria-describedby="tminfo"></label>
+  </div>
   <div class="thinfo" id="tminfo" aria-live="polite"></div>
 </details>
 <details class="card sec" open>
@@ -1589,8 +1629,9 @@ $('to').onchange = () => setRange(fromBar, Math.max(fromBar, Number($('to').valu
 $('loop').onchange = () => {
   $('gapbox').hidden = !$('loop').checked;
   drawStartMark();
-  if (running && loopRun && !$('loop').checked) setStatus('Ripetizione: finisce alla fine di questo giro.');
-  else if (running && !loopRun && $('loop').checked) setStatus('«Ripeti» parte dalla prossima prova (premi Ricomincia).');
+  const looping = loopRun || (listenRun && listenRun.p);
+  if (running && looping && !$('loop').checked) setStatus('Ripetizione: finisce alla fine di questo giro.');
+  else if (running && !looping && $('loop').checked && !(listenRun && listenRun.pending)) (listenRun ? listen : start)();
   else if (!session) setStatus(idleStatus());
 };
 // Selezione sullo spartito: un tocco su una battuta = si riparte da lì fino in fondo; trascinando da una battuta a un'altra = intervallo (anche all'indietro). Se la prova è in corso riparte subito.
@@ -1864,13 +1905,13 @@ async function start() {
   requestAnimationFrame(loop);
 }
 
-// «Ascolta»: il sito suona lo spartito (stesso BPM, conta e intervallo della prova a tempo, mani insieme) senza valutare né salvare nulla; cursore, pallini e guida sulla tastiera seguono il suono e si può suonarci sopra (le note suonate non contano). Ignora «Ripeti» e la Calibrazione.
-//TODO: «Ascolta» verificato solo in Chromium headless (istanti programmati, note contate, nessun errore in console): mai ascoltato con casse vere, né provato con la pianola; non ripete su un intervallo («Ripeti» non vale qui)
+// «Ascolta»: il sito suona lo spartito (stesso BPM, conta e intervallo della prova a tempo, mani insieme) senza valutare né salvare nulla; cursore, pallini e guida sulla tastiera seguono il suono e si può suonarci sopra (le note suonate non contano). Con «Ripeti» ricomincia da solo a ogni giro (stessi tempi della prova: T.lapTiming, respiro compreso) finché non si ferma; ignora la Calibrazione.
+//TODO: «Ascolta» (anche in ripetizione) verificato solo in Chromium headless (istanti programmati, note contate, nessun errore in console): mai ascoltato con casse vere, né provato con la pianola
 async function listen() {
   blockedStart = false;
   stop();
   const seq = ++startSeq;
-  const fromBeat = fromBeatNow(), toBeat = toBeatNow(), bpm = Number($('bpm').value);
+  const fromBeat = fromBeatNow(), toBeat = toBeatNow(), bpm = Number($('bpm').value), loopOn = $('loop').checked;
   if (!T.firstGroup(targets, fromBeat, toBeat).length) { setStatus(`${fromBar === toBar ? 'Nella battuta ' + fromBar : 'Dalla battuta ' + fromBar + ' alla ' + toBar} non ci sono note da suonare: scegli un'altra battuta.`); return; }
   if (!(bpm >= 20 && bpm <= 300)) { setStatus('BPM non valido: scrivi un numero tra 40 e 160.'); return; }
   $('chips').innerHTML = '';
@@ -1893,25 +1934,43 @@ async function listen() {
   const beatMs = 60000 / bpm, countBeats = Math.min(8, Math.max(1, Math.floor(Number($('countn').value)) || 4));
   const { a0, firstClickMs } = audioClock(0);
   clickBus = ctx.createGain(); clickBus.connect(ctx.destination); applyMetro();
-  scheduleClicks(a0, beatMs, countBeats, fromBeat, toBeat);
-  scheduleNotes('all', a0, beatMs, countBeats, fromBeat, toBeat, bpm);
-  listenRun = { firstClickMs, startMs: firstClickMs + countBeats * beatMs - fromBeat * beatMs, endMs: firstClickMs + (countBeats + toBeat - fromBeat) * beatMs, beatMs, countBeats, fromBeat, toBeat };
+  const loopGap = Math.min(4, Math.max(0, Math.floor(Number($('loopgap').value)) || 0));
+  listenRun = { firstClickMs, startMs: firstClickMs + countBeats * beatMs - fromBeat * beatMs, endMs: firstClickMs + (countBeats + toBeat - fromBeat) * beatMs, beatMs, countBeats, fromBeat, toBeat, p: null };
+  if (loopOn) {
+    Object.assign(listenRun, { p: { firstMs: firstClickMs, beatMs, countBeats, gapBeats: loopGap, fromBeat, toBeat }, a0, bpm, lap: 0, scheduled: 0 });
+    scheduleLapClicks(0, listenRun, 'all'); scheduleLapClicks(1, listenRun, 'all'); listenRun.scheduled = 1;
+  } else {
+    scheduleClicks(a0, beatMs, countBeats, fromBeat, toBeat);
+    scheduleNotes('all', a0, beatMs, countBeats, fromBeat, toBeat, bpm);
+  }
   countIn = { firstClickMs, beatMs, countBeats };
-  log(`Ascolto: ${ex.name}, ${bpm} BPM, dalla battuta ${fromBar} alla ${toBar}, conta ${countBeats}, metronomo ${$('metro').checked ? 'sì' : 'no'}`);
-  setStatus(`Ascolto: dopo la conta suona ${ex.name}. Puoi suonarci sopra, non ti valuto.`);
+  log(`Ascolto: ${ex.name}, ${bpm} BPM, dalla battuta ${fromBar} alla ${toBar}${loopOn ? ', in ripetizione (respiro ' + loopGap + ' battiti)' : ''}, conta ${countBeats}, metronomo ${$('metro').checked ? 'sì' : 'no'}`);
+  setStatus(`Ascolto${loopOn ? ' in ripetizione' : ''}: dopo la conta suona ${ex.name}. Puoi suonarci sopra, non ti valuto.`);
   showCount(String(countBeats));
   requestAnimationFrame(listenLoop);
 }
-// A ogni fotogramma dell'ascolto: conta e «Via!», note che suonano (colorate sullo spartito e illuminate sulla tastiera), cursore; alla fine dell'intervallo si ferma da solo.
+// A ogni fotogramma dell'ascolto: conta e «Via!», note che suonano (colorate sullo spartito e illuminate sulla tastiera), cursore; alla fine dell'intervallo si ferma da solo, a meno che «Ripeti» sia acceso: allora comincia il giro dopo (con il respiro) e così via.
 function listenLoop() {
   const L = listenRun;
   if (!running || !L || L.pending) return;
   const now = performance.now();
-  if (now >= L.endMs) { endListen(); return; }
-  const n = T.countdownAt(now, L.firstClickMs, L.beatMs, L.countBeats);
-  if (n > 0) showCount(String(n));
-  else if (now < L.firstClickMs + L.countBeats * L.beatMs + 700) showCount('Via!', true);
-  else { countIn = null; showCount(''); }
+  if (L.p && $('loop').checked) {
+    const lap = T.lapAt(now, L.p);
+    if (lap > L.lap) {
+      const t = T.lapTiming(lap, L.p);
+      L.lap = lap; L.startMs = t.startMs; L.endMs = t.endMs;
+      countIn = L.p.gapBeats > 0 ? { firstClickMs: t.cueFirstMs, beatMs: L.p.beatMs, countBeats: L.p.gapBeats } : null;
+      for (let k = L.scheduled + 1; k <= lap + 2; k++) scheduleLapClicks(k, L, 'all');
+      L.scheduled = Math.max(L.scheduled, lap + 2);
+      listenKey = ''; renderScore();
+    }
+  } else if (now >= L.endMs) { endListen(); return; }
+  if (countIn) {
+    const n = T.countdownAt(now, countIn.firstClickMs, countIn.beatMs, countIn.countBeats);
+    if (n > 0) showCount(String(n));
+    else if (now < countIn.firstClickMs + countIn.countBeats * countIn.beatMs + 700) showCount('Via!', true);
+    else { countIn = null; showCount(''); }
+  }
   const beat = T.beatAt(now, L.startMs, L.beatMs), key = beat < L.fromBeat ? '' : T.playingTargets(targets, beat).join(',');
   if (key !== listenKey) { listenKey = key; renderScore(); } else placePlayhead(now);
   updateGuide(now);
@@ -2112,8 +2171,7 @@ $('score').addEventListener('click', (e) => { if (infoOn()) showInfo(infoHit(e))
 // Ogni giro è una sessione nuova (colori e punteggio da zero). Aspetta: il giro dopo parte appena finito quello prima. A tempo: i giri seguono l'orologio (T.lapTiming): conta all'inizio, poi un respiro di `Respiro` battiti (mini-conta, 0 = nessuno) tra un giro e l'altro; i click dei giri si programmano due giri avanti.
 // Decisione: i giri di ripetizione sono allenamento, non prove intere: non entrano in record, storico, progressi né archivio delle prove; il punteggio di ogni giro si vede solo qui (lapList) e finché non riparte un'altra ripetizione.
 //TODO: i giri di ripetizione non si salvano da nessuna parte (né progressi né archivio delle prove, che sta per cambiare formato): se servono statistiche per battuta dagli allenamenti, vanno salvati a parte con l'intervallo (fromBeat/toBeat) e un marchio «loop»; cleanRunDetail oggi non conosce toBeat
-function scheduleLapClicks(n) {
-  const L = loopRun;
+function scheduleLapClicks(n, L = loopRun, hands = $('plays').value) {
   T.lapClicks(n, L.p, ex.beatsPerBar).forEach((c) => {
     const when = L.a0 + (c.k * L.p.beatMs) / 1000;
     const o = c.kind === 'click' ? tone(c.accent ? 1500 : 1000, when, 0.04, 0.3, 'square', clickBus) : tone(c.freq, when, c.dur, 0.35, 'sine');
@@ -2121,7 +2179,7 @@ function scheduleLapClicks(n) {
     o.onended = () => { const i = clickOscs.indexOf(o); if (i >= 0) clickOscs.splice(i, 1); };
   });
   const t = T.lapTiming(n, L.p);
-  scheduleNotes($('plays').value, L.a0, L.p.beatMs, (t.goMs - L.p.firstMs) / L.p.beatMs, L.p.fromBeat, L.p.toBeat, L.bpm);
+  scheduleNotes(hands, L.a0, L.p.beatMs, (t.goMs - L.p.firstMs) / L.p.beatMs, L.p.fromBeat, L.p.toBeat, L.bpm);
 }
 function resetLaps() { lapList = []; renderLaps(); }
 function renderLaps() {
@@ -2293,7 +2351,7 @@ async function initMidi() {
 
 const KEYS = { a: 60, w: 61, s: 62, e: 63, d: 64, f: 65, t: 66, g: 67, y: 68, h: 69, u: 70, j: 71, k: 72, z: 48, x: 50, c: 52, v: 53, b: 55, n: 57, m: 59 };
 addEventListener('keydown', (e) => {
-  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || $('importdlg').open) return;
   const m = KEYS[e.key.toLowerCase()];
   if (m === undefined) return;
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) { log(`Tastiera: "${e.key}" ignorata perché il focus è su un campo (${e.target.tagName}): clicca sullo spartito o fuori dai campi`); return; }
@@ -2535,7 +2593,7 @@ addEventListener('pointerdown', () => ensureAudio(), { once: true });
 addEventListener('keydown', () => ensureAudio(), { once: true });
 // Se la prova è stata bloccata perché l'audio non aveva ancora avuto un gesto, il primo clic/tasto la fa ripartire (R e il pulsante Inizia hanno già il loro avvio).
 function resumeBlocked(e) {
-  if (!blockedStart || tab !== 'pratica' || (e.type === 'keydown' && (e.key === 'r' || e.key === 'R' || e.key === 'Escape')) || e.target.closest?.('#go, #stop, #listen, #importbtn, #importpanel')) return;
+  if (!blockedStart || tab !== 'pratica' || (e.type === 'keydown' && (e.key === 'r' || e.key === 'R' || e.key === 'Escape')) || e.target.closest?.('#go, #stop, #listen, #importbtn, #importdlg, #importpanel')) return;
   ensureAudio();
   (blockedStart === 'listen' ? listen : start)();
 }
@@ -3425,7 +3483,7 @@ document.addEventListener('keydown', (e) => {
 // ===== Teoria: intervalli, scale, tonalità, tempo, dinamiche (fine) =====
 
 // ===== Importa spartito: inizio =====
-// Flusso: «+» -> scelta del file -> lettura (.mxl = zip) -> controlli puri di trainer.js (checkMusicXml, stripDoctype) -> prova con OSMD fuori schermo (stesse letture di loadOsmd)
+// Flusso: «+» -> popup (spiegazione, trascinamento o clic = selettore) -> file -> lettura (.mxl = zip) -> controlli puri di trainer.js (checkMusicXml, stripDoctype) -> prova con OSMD fuori schermo (stesse letture di loadOsmd)
 // -> conferma con nome e BPM -> POST /api/scores (il server ricontrolla tutto). Dettaglio e limiti: docs/claude/importa-spartiti.md
 //TODO: verificato solo in Chromium headless con file MusicXML di prova e un .mxl creato con lo zip di Python (non con un file vero di MuseScore); da provare con esportazioni vere di MuseScore, Finale, Sibelius e su telefono/tablet (selettore di file)
 //TODO: l'import accetta solo ciò che stepsFromOsmd/targetsFromSteps leggono (una voce per rigo); legature a catena, terzine e travi non sono controllate a parte (il rendering è provato su file di prova: docs/claude/spartiti-osmd.md)
@@ -3675,8 +3733,39 @@ async function deleteImported() {
   if (wasCurrent) loadExercise(); else syncOwnBox();
 }
 
-$('importbtn').onclick = () => { if (!scoresApi) return; $('importfile').value = ''; $('importfile').click(); };
-$('importfile').onchange = () => { const f = $('importfile').files[0]; if (f) importStart(f); };
+// «+» apre il popup (spiegazione + area di trascinamento); il selettore di file si apre dal clic sull'area. Il file scelto o lasciato cade in importStart.
+const IMPORT_EXT = /\.(musicxml|xml|mxl)$/i;
+function openImportDlg() {
+  if (!scoresApi || $('importdlg').open) return;
+  $('importdlgerr').textContent = '';
+  $('dropzone').classList.remove('over');
+  $('importdlg').showModal();
+  $('dropzone').focus();
+}
+function closeImportDlg() { if ($('importdlg').open) $('importdlg').close(); }
+// Un solo file, con estensione di MusicXML; altrimenti messaggio nel popup (resta aperto). Il contenuto lo controlla poi importStart.
+function takeImportFiles(files) {
+  const list = [...(files || [])];
+  if (!list.length) return;
+  if (list.length > 1) { $('importdlgerr').textContent = 'Un file alla volta: ne hai scelti ' + list.length + '.'; return; }
+  const f = list[0];
+  if (!IMPORT_EXT.test(f.name)) { $('importdlgerr').textContent = `«${f.name}» non sembra un MusicXML: serve un file .musicxml, .xml o .mxl.`; return; }
+  closeImportDlg();
+  importStart(f);
+}
+$('importbtn').onclick = openImportDlg;
+$('dropzone').onclick = () => { $('importdlgerr').textContent = ''; $('importfile').value = ''; $('importfile').click(); };
+$('importfile').onchange = () => takeImportFiles($('importfile').files);
+$('importdlgcancel').onclick = closeImportDlg;
+// Clic sullo sfondo (fuori dal riquadro) chiude; Esc è gestito dal dialog stesso.
+$('importdlg').addEventListener('click', (e) => { if (e.target === $('importdlg')) closeImportDlg(); });
+$('importdlg').addEventListener('close', () => { $('dropzone').classList.remove('over'); if (!$('importbtn').disabled) $('importbtn').focus({ preventScroll: true }); });
+// Trascinamento: preventDefault su tutto il popup, altrimenti il browser aprirebbe il file al posto della pagina.
+let dzDepth = 0;
+$('importdlg').addEventListener('dragenter', (e) => { e.preventDefault(); dzDepth++; $('dropzone').classList.add('over'); });
+$('importdlg').addEventListener('dragover', (e) => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; });
+$('importdlg').addEventListener('dragleave', () => { if (--dzDepth <= 0) { dzDepth = 0; $('dropzone').classList.remove('over'); } });
+$('importdlg').addEventListener('drop', (e) => { e.preventDefault(); dzDepth = 0; $('dropzone').classList.remove('over'); takeImportFiles(e.dataTransfer && e.dataTransfer.files); });
 $('importcancel').onclick = closeImport;
 $('importsave').onclick = importSave;
 $('importname').addEventListener('input', () => { $('importnameerr').textContent = T.scoreNameProblem($('importname').value, scoreNames()) || ''; });
