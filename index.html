@@ -190,8 +190,17 @@
   .chordlist .sym { font-size: 1.15rem; font-weight: 700; }
   .chordlist .nm { font-size: .9rem; }
   .chordlist .nt { font-size: .85rem; color: var(--muted); }
-  .chordstaff { margin: 4px 0 8px; }
-  #chordinfo { min-height: 1.5em; font-weight: 600; margin: 4px 0; }
+  .chordinv { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
+  .chordinv button { padding: 0 16px; background: #fff; color: var(--text); border-color: var(--line); font-weight: 500; }
+  .chordinv button[aria-pressed=true] { border-color: #475569; box-shadow: inset 0 0 0 2px #475569; font-weight: 700; }
+  .chordstaves { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 8px; align-items: flex-start; }
+  .chordstaves .staffpick { display: block; width: 100%; max-width: 380px; text-align: left; padding: 8px 12px 4px; background: #fff; color: var(--text); border: 1px solid var(--line); font-weight: 500; }
+  .chordstaves .staffpick[aria-pressed=true] { border-color: #475569; box-shadow: inset 0 0 0 2px #475569; }
+  .chordstaves .stlabel { display: block; font-size: .8rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .chordstaves .stbox { display: block; }
+  #chordinfo { min-height: 1.5em; margin: 4px 0; }
+  #chordinfo .main { font-weight: 600; }
+  #chordinfo .sub { font-size: .9rem; color: var(--muted); margin-top: 2px; }
   .legend span.next { background: #dbe6ff; color: var(--cur); box-shadow: inset 0 0 0 2px var(--cur); }
   #guidewarn { font-size: .9rem; margin-top: 6px; }
   #guidewarn:empty { display: none; }
@@ -367,17 +376,20 @@
 <section class="topic" data-topic="accordi" hidden>
 <details class="card sec" open>
 <summary><h2>Accordi</h2></summary>
-  <small>Un accordo sono tre o più note suonate <b>insieme</b>. La sigla sopra lo spartito dice quale: la lettera è la nota più grave (la tonica), il resto è il tipo. Da sola, «C» è Do maggiore (Do Mi Sol); «Cm» è minore, «Cdim» diminuito, «Caug» aumentato, «sus» sospeso, «7» aggiunge una settima. Il tipo è dato dalla distanza in semitoni tra le note (la somma è il numero di tasti, bianchi e neri, che separa la tonica dall'ultima nota). Scegli una tonica e un tipo: le note compaiono sullo spartito dell'accordo e si illuminano sulla tastiera. «Basso» è come l'accordo della mano sinistra in «Mouse in the House» (C3 E3 G3), «Violino» è intorno al Do centrale.</small>
+  <small>Un accordo sono tre o più note suonate <b>insieme</b>. La sigla sopra lo spartito dice quale: la lettera è la nota più grave (la tonica), il resto è il tipo. Da sola, «C» è Do maggiore (Do Mi Sol); «Cm» è minore, «Cdim» diminuito, «Caug» aumentato, «sus» sospeso, «6», «7», «9» aggiungono una sesta, una settima, una nona, «add9» una nona senza settima. Il tipo è dato dalla distanza in semitoni tra le note (la somma è il numero di tasti, bianchi e neri, che separa la tonica dall'ultima nota); la formula usa i gradi della scala (1 = tonica, b3 = terza minore, ecc.). Scegli una tonica, un tipo e un <b>rivolto</b>: le note compaiono sullo spartito dell'accordo e si illuminano sulla tastiera. Nello stato fondamentale la tonica è la nota più grave; in un rivolto le note sono le stesse ma la più grave è un'altra (la terza, la quinta o la settima) e la sigla lo dice con la barra: «C/E» è Do maggiore con il Mi al basso (primo rivolto), «C/G» con il Sol (secondo rivolto). Lo spartito qui sotto mostra l'accordo in due ottave: in chiave di violino (intorno al Do centrale, C4) e in chiave di basso (come l'accordo della mano sinistra in «Mouse in the House», C3 E3 G3); tocca un rigo per vedere le sue note illuminate sulla tastiera.</small>
   <label class="field kbfield">Tonica <select id="chordroot"></select></label>
-  <label class="field kbfield" style="max-width:300px">Chiave <select id="chordclef"><option value="bass">Basso · mano sinistra (C3)</option><option value="treble">Violino · mano destra (C4)</option></select></label>
-  <div class="chordlist" id="chords"></div>
+  <div class="chordinv" id="chordinv" role="group" aria-label="Rivolto"></div>
   <div id="chordinfo"></div>
-  <small>Nello spartito la sigla compare solo se le note sono nello stato fondamentale (la tonica è la più grave) e non sono raddoppiate: per un rivolto o un accordo di altro tipo non viene scritto nessun nome. D# e Mi♭ sono lo stesso tasto: qui si usano sempre i diesis. Se la tonica scelta è alta, con pochi tasti qualche nota può non esserci: te lo dice qui sopra.</small>
+  <div class="chordlist" id="chords"></div>
+  <small>Nello spartito (e sopra l'accordo del basso in «Mouse in the House») la sigla compare per gli accordi di questa tabella, anche in rivolto (con il basso dopo la barra), purché le note siano tutte diverse (il Do due volte: nessun nome). Quando le stesse note hanno più nomi vale una regola fissa: se la nota più grave è la tonica di un tipo è lo stato fondamentale (Do Mi Sol La = C6, non Am7/C); altrimenti vince il tipo che sta prima nella tabella (Mi Sol La Do = Am7/E, non C6/E). L'accordo diminuito di settima e l'aumentato sono simmetrici: ogni rivolto è un altro accordo dello stesso tipo, quindi la sigla è sempre sul basso (Mi♭ Sol♭ La Do = D#dim7). D# e Mi♭ sono lo stesso tasto: qui si usano sempre i diesis. Se la tonica scelta è alta, con pochi tasti qualche nota può non esserci: te lo dice qui sopra.</small>
 </details>
 <details class="card sec" open>
 <summary><h2>Spartito dell'accordo</h2></summary>
-  <div id="chordstaff" class="chordstaff"></div>
-  <small>Così si scrive l'accordo scelto: le note sono impilate una sopra l'altra perché si suonano insieme, con la sigla sopra. I diesis (#) sono scritti davanti alla nota.</small>
+  <div class="chordstaves" id="chordstaves">
+    <button type="button" class="staffpick" data-clef="treble" aria-pressed="false"><span class="stlabel">Chiave di violino · mano destra (C4)</span><span class="stbox"></span></button>
+    <button type="button" class="staffpick" data-clef="bass" aria-pressed="true"><span class="stlabel">Chiave di basso · mano sinistra (C3)</span><span class="stbox"></span></button>
+  </div>
+  <small>Così si scrive l'accordo scelto: le note sono impilate una sopra l'altra perché si suonano insieme, con la sigla sopra. I diesis (#) sono scritti davanti alla nota. Il rigo con il bordo scuro è quello mostrato sulla tastiera: toccane un altro per cambiarlo (resta scelto anche se cambi tonica, tipo o rivolto).</small>
 </details>
 </section>
 
@@ -428,8 +440,9 @@ const SPARTITI = [
 
 const $ = (id) => document.getElementById(id);
 let tab = 'pratica';
-let chordSel = { pc: 0, id: 'maj', clef: 'bass' };
-const chordBase = () => (chordSel.clef === 'bass' ? 48 : 60), chordInfoSel = (id = chordSel.id) => T.chordInfo(chordSel.pc, id, chordBase());
+let chordSel = { pc: 0, id: 'maj', clef: 'bass', inv: 0 };
+// clef = il rigo attivo, quello che illumina la tastiera (basso = ottava C3, violino = C4); i due righi si disegnano sempre insieme
+const chordBase = (clef = chordSel.clef) => (clef === 'bass' ? 48 : 60), chordInfoSel = (id = chordSel.id, inv = chordSel.inv, clef = chordSel.clef) => T.chordInfo(chordSel.pc, id, chordBase(clef), inv);
 //TODO: sezione «Accordi» di Teoria verificata solo in Chromium headless (1100px e 390px): lo spartito dell'accordo e le note oltre l'estensione scelta vanno guardati su telefono e con la Q49
 let ex, measures, bassMeasures, targets = [], totalBeats = 0, osmdEls = [], osmdPainted = [], loadSeq = 0, session = null, mode = 'wait', running = false, countIn = null, startSeq = 0, blockedStart = false, runEvents = [], runLog = [], runT0 = 0, runOutLat = null, collectLog = false;
 let audio = null, midiAccess = null, flash = null;
@@ -1266,9 +1279,19 @@ function applyChordHl() {
   document.querySelectorAll('#keyboard .chord').forEach((g) => g.classList.remove('chord'));
   const info = chordInfoSel(), n = Number($('keys').value), out = T.outOfRange(info.midis, n);
   info.midis.forEach((m) => document.querySelectorAll(`#keyboard [data-midi="${m}"]`).forEach((g) => g.classList.add('chord')));
-  renderChordStaff(info);
-  $('chordinfo').textContent = `${info.symbol} = ${info.nameIt}: ${info.notes.join(' – ')} (${info.notesIt.join(' – ')})`
-    + (out.length ? `. Con ${n} tasti non arrivi a: ${out.map(T.noteName).join(', ')}` : '');
+  document.querySelectorAll('#chordstaves .staffpick').forEach((b) => {
+    const clef = b.dataset.clef, ci = chordInfoSel(chordSel.id, chordSel.inv, clef);
+    b.setAttribute('aria-pressed', String(clef === chordSel.clef));
+    b.setAttribute('aria-label', `Rigo in chiave di ${clef === 'bass' ? 'basso' : 'violino'}: accordo ${ci.symbol}, note ${ci.notes.join(', ')}. ${clef === chordSel.clef ? 'Mostrato sulla tastiera.' : 'Tocca per mostrarlo sulla tastiera.'}`);
+    renderChordStaff(ci, clef, b.querySelector('.stbox'));
+  });
+  const type = T.CHORD_TYPES.find((c) => c.id === chordSel.id), box = $('chordinfo');
+  const line = (cls, text) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; box.appendChild(d); };
+  box.textContent = '';
+  line('main', `${info.symbol} = ${info.nameIt}, ${info.inversionIt}: ${info.notes.join(' – ')} (${info.notesIt.join(' – ')})`
+    + (out.length ? `. Con ${n} tasti non arrivi a: ${out.map(T.noteName).join(', ')}` : ''));
+  line('sub', `Formula: ${type.degrees} (${type.intervals.slice(1).map((v, k) => v - type.intervals[k]).join(' + ')} semitoni). ${type.color}`);
+  if (info.readAs) line('sub', `Le stesse note, lette dal programma (come sopra il rigo del basso), si chiamano ${info.readAs}.`);
 }
 function revealChord() {
   const ms = chordInfoSel().midis, m = ms[Math.floor(ms.length / 2)];
@@ -1276,40 +1299,52 @@ function revealChord() {
   if (el) revealIn(box, el);
 }
 
-// Pentagramma dell'accordo scelto: le sue note impilate (si suonano insieme) in chiave di basso (mano sinistra, come in «Mouse in the House») o di violino, con la sigla sopra.
-function renderChordStaff(info) {
-  const box = $('chordstaff');
+// Pentagramma dell'accordo scelto: le sue note impilate (si suonano insieme) nella chiave data ('bass' = mano sinistra, come in «Mouse in the House»; 'treble'), con la sigla sopra, dentro box.
+function renderChordStaff(info, clef, box) {
   box.innerHTML = '';
   try {
-    const VF = Vex.Flow, W = 230, H = 160, NONE = VF.Barline.type.NONE;
+    const VF = Vex.Flow, W = 230, H = 200, NONE = VF.Barline.type.NONE;
     const r = new VF.Renderer(box, VF.Renderer.Backends.SVG);
     r.resize(W, H);
-    const ctx = r.getContext(), st = new VF.Stave(8, 30, W - 16).addClef(chordSel.clef).setEndBarType(NONE);
+    const ctx = r.getContext(), st = new VF.Stave(8, 70, W - 16).addClef(clef).setEndBarType(NONE);
     st.setContext(ctx).draw();
     const keys = info.midis.map((m) => T.noteName(m).replace(/^([A-G])(#?)(\d+)$/, (x, l, a, o) => l.toLowerCase() + a + '/' + o));
-    const note = new VF.StaveNote({ keys, duration: 'w', clef: chordSel.clef });
+    const note = new VF.StaveNote({ keys, duration: 'w', clef });
     keys.forEach((k, i) => { if (k.includes('#')) note.addModifier(new VF.Accidental('#'), i); });
     const voice = new VF.Voice({ num_beats: 4, beat_value: 4 }).setStrict(false).addTickables([note]);
     new VF.Formatter().joinVoices([voice]).format([voice], 100);
     voice.draw(ctx, st);
     const svg = box.querySelector('svg'), t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-    t.setAttribute('x', (note.getNoteHeadBeginX() + note.getNoteHeadEndX()) / 2); t.setAttribute('y', 26); t.setAttribute('text-anchor', 'middle'); t.setAttribute('font-size', '22'); t.setAttribute('font-weight', '700');
+    t.setAttribute('x', (note.getNoteHeadBeginX() + note.getNoteHeadEndX()) / 2); t.setAttribute('text-anchor', 'middle'); t.setAttribute('font-size', '22'); t.setAttribute('font-weight', '700');
     t.setAttribute('font-family', 'system-ui, sans-serif'); t.setAttribute('fill', '#15171c'); t.textContent = info.symbol;
     svg.appendChild(t);
-    svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.removeAttribute('width'); svg.removeAttribute('height'); svg.style.width = '340px'; svg.style.maxWidth = '100%'; svg.style.height = 'auto';
-    svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', `Spartito dell'accordo ${info.symbol}: ${info.notes.join(', ')}`);
+    const ys = note.getYs(), top = Math.max(0, Math.min(st.getYForLine(0), ...ys) - 44), bottom = Math.min(H, Math.max(st.getYForLine(4), ...ys) + 24);
+    t.setAttribute('y', top + 26);
+    svg.setAttribute('viewBox', `0 ${top} ${W} ${bottom - top}`); svg.removeAttribute('width'); svg.removeAttribute('height'); svg.style.width = '340px'; svg.style.maxWidth = '100%'; svg.style.height = 'auto'; svg.style.display = 'block'; svg.style.pointerEvents = 'none';
+    svg.setAttribute('aria-hidden', 'true');
   } catch (e) {
     console.error('[TEORIA] disegno dello spartito dell\'accordo fallito', e);
     box.textContent = `Non riesco a disegnare lo spartito dell'accordo (${e.message}).`;
   }
 }
+//TODO: selezione dei righi e dei rivolti provata solo con clic e Invio sintetici in Chromium headless (non con touch, lettore di schermo e tastiera vera).
 function renderChords() {
+  chordSel.inv = Math.min(chordSel.inv, T.maxInversion(chordSel.id));
+  $('chordinv').innerHTML = T.INVERSIONS_IT.slice(0, T.maxInversion(chordSel.id) + 1).map((nm, k) => `<button type="button" data-inv="${k}" aria-pressed="${k === chordSel.inv}">${nm[0].toUpperCase() + nm.slice(1)}</button>`).join('');
+  // le schede mostrano sempre lo stato fondamentale: il rivolto scelto compare nella riga qui sotto, nello spartito e sulla tastiera
   $('chords').innerHTML = T.CHORD_TYPES.map((c) => {
-    const i = chordInfoSel(c.id), steps = c.intervals.slice(1).map((v, k) => v - c.intervals[k]).join(' + ');
-    return `<button type="button" data-id="${c.id}" aria-pressed="${c.id === chordSel.id}"><span class="sym">${i.symbol}</span><span class="nm">${i.nameIt}</span><span class="nt">${i.notes.join(' ')} · ${i.notesIt.join(' ')} · ${steps} semitoni</span></button>`;
+    const i = chordInfoSel(c.id, 0), steps = c.intervals.slice(1).map((v, k) => v - c.intervals[k]).join(' + ');
+    return `<button type="button" data-id="${c.id}" aria-pressed="${c.id === chordSel.id}"><span class="sym">${i.symbol}</span><span class="nm">${i.nameIt}</span><span class="nt">${i.notes.join(' ')} · ${i.notesIt.join(' ')}</span><span class="nt">${c.degrees} · ${steps} semitoni</span></button>`;
   }).join('');
   applyChordHl();
 }
+$('chordinv').onclick = (e) => {
+  const b = e.target.closest('button[data-inv]');
+  if (!b) return;
+  chordSel.inv = Number(b.dataset.inv);
+  renderChords();
+  revealChord();
+};
 $('chords').onclick = (e) => {
   const b = e.target.closest('button[data-id]');
   if (!b) return;
@@ -1318,7 +1353,13 @@ $('chords').onclick = (e) => {
   revealChord();
 };
 for (let pc = 0; pc < 12; pc++) $('chordroot').add(new Option(T.noteName(60 + pc).replace(/\d+$/, '') + ' · ' + T.noteNameIt(60 + pc).replace(/\d+$/, ''), pc));
-$('chordclef').onchange = () => { chordSel.clef = $('chordclef').value; renderChords(); revealChord(); };
+$('chordstaves').onclick = (e) => {
+  const b = e.target.closest('button[data-clef]');
+  if (!b) return;
+  chordSel.clef = b.dataset.clef;
+  renderChords();
+  revealChord();
+};
 $('chordroot').onchange = () => { chordSel.pc = Number($('chordroot').value); renderChords(); revealChord(); };
 
 // ---------- Teoria: argomenti (menu a sinistra, uno alla volta). Ogni voce ha la sua <section class="topic" data-topic="id"> in tab-teoria.

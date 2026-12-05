@@ -368,10 +368,10 @@ const at = (i) => 10000 + targets[i].beat * 1000;
     assert.strictEqual(T.chordSymbol([root, root + 3, root + 7]), name + 'm', 'minore ' + root);
   }
   assert.strictEqual(T.chordSymbol([48, 52]), null); // non è una triade
-  assert.strictEqual(T.chordSymbol([48, 53, 57]), null); // primo rivolto: non lo riconosco, meglio nessun nome che uno sbagliato
+  assert.strictEqual(T.chordSymbol([48, 53, 57]), 'F/C'); // secondo rivolto di Fa: sigla con il basso dopo la barra
   assert.strictEqual(T.chordSymbol([60]), null);
   // tutti i tipi di accordo, in stato fondamentale, su ogni tonica: la sigla si ricava dal catalogo CHORD_TYPES
-  assert.ok(T.CHORD_TYPES.length >= 9);
+  assert.ok(T.CHORD_TYPES.length >= 17);
   assert.strictEqual(new Set(T.CHORD_TYPES.map((c) => c.id)).size, T.CHORD_TYPES.length, 'id unici');
   assert.strictEqual(new Set(T.CHORD_TYPES.map((c) => c.intervals.join())).size, T.CHORD_TYPES.length, 'intervalli unici: la sigla non è ambigua');
   T.CHORD_TYPES.forEach((c) => {
@@ -391,11 +391,11 @@ const at = (i) => 10000 + targets[i].beat * 1000;
   assert.strictEqual(T.chordSymbol([57, 60, 64, 67]), 'Am7');
   assert.strictEqual(T.chordSymbol([48, 50, 55]), 'Csus2');
   assert.strictEqual(T.chordSymbol([48, 53, 55]), 'Csus4');
-  assert.strictEqual(T.chordSymbol([48, 52, 55, 60]), null); // raddoppio all'ottava: non lo riconosco
+  assert.strictEqual(T.chordSymbol([48, 52, 55, 60]), null); // raddoppio all'ottava (stessa nota due volte): non lo riconosco
   assert.strictEqual(T.chordSymbol([48, 49, 50]), null);
   assert.strictEqual(T.chordMidis(48, 'xyz'), null);
   // chordInfo(classe di altezza della tonica 0-11, tipo): nomi in lettere e sillabe (come noteName/noteNameIt senza ottava) e note intorno al Do centrale
-  assert.deepStrictEqual(T.chordInfo(0, 'maj'), { symbol: 'C', nameIt: 'Do maggiore', midis: [60, 64, 67], notes: ['C', 'E', 'G'], notesIt: ['Do', 'Mi', 'Sol'] });
+  assert.deepStrictEqual(T.chordInfo(0, 'maj'), { symbol: 'C', nameIt: 'Do maggiore', midis: [60, 64, 67], notes: ['C', 'E', 'G'], notesIt: ['Do', 'Mi', 'Sol'], inversion: 0, inversionIt: 'stato fondamentale', readAs: null });
   // terzo argomento: MIDI del Do da cui parte la tonica (default 60); 48 = ottava del basso, come l'accordo C3 E3 G3 di «Mouse in the House»
   assert.deepStrictEqual(T.chordInfo(0, 'maj', 48).midis, [48, 52, 55]);
   assert.deepStrictEqual(T.chordInfo(9, 'min', 48).midis, T.chordInfo(9, 'min').midis.map((m) => m - 12));
@@ -415,6 +415,138 @@ const at = (i) => 10000 + targets[i].beat * 1000;
   assert.strictEqual(T.labelOf([48, 52, 55]), 'C3+E3+G3');
   assert.strictEqual(T.labelOf([67]), 'G4');
   assert.strictEqual(T.labelOf([]), '');
+}
+
+// --- tipi di accordo nuovi, rivolti e riconoscimento della sigla con basso (slash)
+{
+  const ids = T.CHORD_TYPES.map((c) => c.id);
+  ['maj', 'min', 'dim', 'aug', 'sus2', 'sus4', '7', 'maj7', 'm7', '6', 'm6', '9', 'add9', 'dim7', 'm7b5', '7sus4', '6/9'].forEach((id) => assert.ok(ids.includes(id), 'tipo ' + id));
+  const sortNum = (a) => a.slice().sort((x, y) => x - y);
+  const pcsFrom = (c, root) => sortNum(c.intervals.map((v) => (root + v) % 12));
+  // la sigla in stato fondamentale non è ambigua solo se gli insiemi di classi di nota (dalla tonica) sono tutti diversi
+  assert.strictEqual(new Set(T.CHORD_TYPES.map((c) => pcsFrom(c, 0).join())).size, T.CHORD_TYPES.length, 'insiemi di classi unici');
+  // formula (gradi) e nota di colore: la formula deve dare gli stessi semitoni di intervals
+  const DEG = { 1: 0, b2: 1, 2: 2, b3: 3, 3: 4, 4: 5, b5: 6, 5: 7, '#5': 8, 6: 9, bb7: 9, b7: 10, 7: 11, 9: 14 };
+  T.CHORD_TYPES.forEach((c) => {
+    assert.deepStrictEqual(c.degrees.split(' ').map((d) => { assert.ok(d in DEG, c.id + ' grado ' + d); return DEG[d]; }), c.intervals, 'formula di ' + c.id);
+    assert.ok(typeof c.color === 'string' && c.color.length > 15, 'nota di colore di ' + c.id);
+  });
+  // rivolti: chordMidis(tonica, tipo, rivolto) alza di un'ottava le prime `rivolto` note; massimo 3, mai oltre il numero di note - 1 e senza la nona (oltre l'ottava) al basso
+  assert.deepStrictEqual(T.INVERSIONS_IT, ['stato fondamentale', 'primo rivolto', 'secondo rivolto', 'terzo rivolto']);
+  T.CHORD_TYPES.forEach((c) => {
+    const n = c.intervals.length, max = T.maxInversion(c.id);
+    assert.strictEqual(max, Math.min(c.intervals.filter((v) => v < 12).length - 1, 3), 'rivolti di ' + c.id);
+    for (let root = 36; root < 60; root++) {
+      const base = T.chordMidis(root, c.id);
+      assert.deepStrictEqual(T.chordMidis(root, c.id, 0), base);
+      for (let inv = 0; inv <= max; inv++) {
+        const m = T.chordMidis(root, c.id, inv), tag = c.id + ' ' + root + ' rivolto ' + inv;
+        assert.strictEqual(m.length, n, tag);
+        assert.ok(m.every((x, i) => i === 0 || x > m[i - 1]), 'dal basso verso l\'alto ' + tag);
+        assert.deepStrictEqual(sortNum(m.map((x) => x % 12)), sortNum(base.map((x) => x % 12)), 'stesse classi di nota ' + tag);
+        assert.strictEqual(m[0], base[inv], 'il basso è la nota ' + inv + ' dell\'accordo, nella sua ottava ' + tag);
+        assert.deepStrictEqual(m, sortNum(base.map((x, i) => (i < inv ? x + 12 : x))), tag);
+      }
+      [max + 1, -1, 1.5, '1', NaN].forEach((bad) => assert.strictEqual(T.chordMidis(root, c.id, bad), null, 'rivolto non valido ' + bad));
+    }
+  });
+  assert.deepStrictEqual(T.chordMidis(60, 'maj', 1), [64, 67, 72]);
+  assert.deepStrictEqual(T.chordMidis(60, 'maj', 2), [67, 72, 76]);
+  assert.deepStrictEqual(T.chordMidis(60, '7', 3), [70, 72, 76, 79]);
+  assert.strictEqual(T.chordMidis(60, 'maj', 3), null); // una triade ha solo due rivolti
+  assert.deepStrictEqual([T.maxInversion('maj'), T.maxInversion('7'), T.maxInversion('add9'), T.maxInversion('9'), T.maxInversion('6/9')], [2, 3, 2, 3, 3]);
+  assert.deepStrictEqual(T.chordMidis(60, '9', 1), [64, 67, 70, 72, 74]);
+  assert.strictEqual(T.chordMidis(60, 'xyz', 1), null);
+  assert.strictEqual(T.maxInversion('xyz'), null);
+
+  // riconoscimento: regola documentata. 1) se la nota più grave è la tonica di un tipo, vale lo stato fondamentale (C6 e non Am7/C);
+  // 2) altrimenti è un rivolto: tra le letture possibili vince il tipo che viene prima in CHORD_TYPES (Am7/E e non C6/E); 3) note con la stessa classe due volte: nessun nome.
+  const ref = (midis) => {
+    const s = sortNum(midis), pcs = s.map((x) => x % 12);
+    if (new Set(pcs).size !== pcs.length) return null;
+    const key = sortNum(pcs).join(), found = [];
+    T.CHORD_TYPES.forEach((c, ti) => pcs.forEach((root) => { if (pcsFrom(c, root).join() === key) found.push({ id: c.id, root, ti }); }));
+    const r = found.find((f) => f.root === pcs[0]) || found.sort((a, b) => a.ti - b.ti)[0];
+    return r ? { ...r, bass: pcs[0], count: found.length } : null;
+  };
+  const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  let canonical = 0;
+  T.CHORD_TYPES.forEach((c) => {
+    for (let pc = 0; pc < 12; pc++) for (let inv = 0; inv <= T.maxInversion(c.id); inv++) {
+      const m = T.chordMidis(48 + pc, c.id, inv), tag = c.id + ' ' + NAMES[pc] + ' rivolto ' + inv, r = ref(m), a = T.chordAnalyze(m);
+      assert.ok(a, tag);
+      assert.strictEqual(a.id, r.id, tag); assert.strictEqual(a.pc, r.root, tag); assert.strictEqual(a.bass, m[0] % 12, tag);
+      const type = T.CHORD_TYPES.find((t) => t.id === a.id), idx = type.intervals.map((v) => (a.pc + v) % 12).indexOf(a.bass);
+      assert.strictEqual(a.inversion, idx, 'numero di rivolto ' + tag);
+      assert.strictEqual(T.chordSymbol(m), NAMES[a.pc] + type.suffix + (a.inversion ? '/' + NAMES[a.bass] : ''), tag);
+      assert.strictEqual(T.chordSymbol(m), a.symbol, tag);
+      assert.strictEqual(T.chordSymbol(m.slice().reverse()), T.chordSymbol(m), 'l\'ordine non conta ' + tag);
+      // la lettura restituita contiene davvero le note suonate
+      assert.deepStrictEqual(pcsFrom(type, a.pc), sortNum(m.map((x) => x % 12)), 'stesse note ' + tag);
+      // senza ambiguità si ritrova esattamente tipo, tonica e rivolto scelti
+      if (r.count === 1) { canonical++; assert.deepStrictEqual([a.id, a.pc, a.inversion], [c.id, pc, inv], 'tipo, tonica e rivolto ' + tag); }
+      // tutte le ottave: la sigla non dipende dall'altezza
+      assert.strictEqual(T.chordSymbol(m.map((x) => x + 12)), a.symbol, 'ottava ' + tag);
+    }
+  });
+  assert.ok(canonical > 100, 'molti casi senza ambiguità: ' + canonical);
+  // in stato fondamentale ogni tipo si ritrova per intero, su tutte le toniche
+  T.CHORD_TYPES.forEach((c) => {
+    for (let pc = 0; pc < 12; pc++) assert.deepStrictEqual([T.chordAnalyze(T.chordMidis(48 + pc, c.id)).id, T.chordAnalyze(T.chordMidis(48 + pc, c.id)).inversion], [c.id, 0], 'stato fondamentale ' + c.id + ' ' + pc);
+  });
+  assert.strictEqual(T.chordSymbol([52, 55, 60]), 'C/E');
+  assert.strictEqual(T.chordSymbol([55, 60, 64]), 'C/G');
+  assert.strictEqual(T.chordSymbol([57, 60, 65]), 'F/A');
+  assert.strictEqual(T.chordSymbol([60, 55, 64]), 'C/G'); // l'ordine in cui sono date non conta, conta la più grave
+  assert.strictEqual(T.chordSymbol([57, 60, 64]), 'Am'); // stato fondamentale: invariato
+  assert.strictEqual(T.chordSymbol([52, 57, 60]), 'Am/E');
+  // ambiguità documentate
+  assert.strictEqual(T.chordSymbol([48, 52, 55, 57]), 'C6'); // C E G A: la più grave è la tonica di C6, non Am7/C
+  assert.strictEqual(T.chordSymbol([57, 60, 64, 67]), 'Am7'); // le stesse note con il La sotto: Am7
+  assert.strictEqual(T.chordSymbol([52, 55, 57, 60]), 'Am7/E'); // E G A C: due letture (Am7/E e C6/E): vince il tipo che sta prima nel catalogo
+  assert.strictEqual(T.chordSymbol([48, 51, 54, 57]), 'Cdim7');
+  assert.strictEqual(T.chordSymbol([51, 54, 57, 60]), 'D#dim7'); // ogni rivolto del dim7 è un altro dim7: sempre stato fondamentale sul basso
+  assert.strictEqual(T.chordSymbol([54, 57, 60, 63]), 'F#dim7');
+  assert.strictEqual(T.chordSymbol([52, 56, 60]), 'Eaug'); // lo stesso per l'aumentato
+  assert.strictEqual(T.chordSymbol([48, 51, 54, 58]), 'Cm7b5');
+  assert.strictEqual(T.chordSymbol([51, 54, 58, 60]), 'D#m6'); // D# F# A# C è anche Cm7b5: con il D# sotto vince la tonica D#
+  assert.strictEqual(T.chordSymbol([54, 58, 60, 63]), 'Cm7b5/F#'); // F# A# C D#: Cm7b5/F# e D#m6/F#, prima m7b5
+  assert.strictEqual(T.chordSymbol([48, 50, 55]), 'Csus2');
+  assert.strictEqual(T.chordSymbol([55, 60, 62]), 'Gsus4'); // G C D = Gsus4 e anche Csus2 con il Sol sotto: la tonica è il basso
+  assert.strictEqual(T.chordSymbol([50, 55, 60]), 'Csus2/D'); // D G C: nessuna tonica sul basso, sus2 prima di sus4
+  assert.strictEqual(T.chordSymbol([48, 52, 55, 62]), 'Cadd9');
+  assert.strictEqual(T.chordSymbol([48, 52, 55, 57]), 'C6');
+  assert.strictEqual(T.chordSymbol([48, 52, 55, 58, 62]), 'C9');
+  assert.strictEqual(T.chordSymbol([48, 52, 55, 57, 62]), 'C6/9');
+  assert.strictEqual(T.chordSymbol([48, 53, 55, 58]), 'C7sus4');
+  assert.strictEqual(T.chordSymbol([48, 51, 55, 57]), 'Cm6');
+  assert.strictEqual(T.chordSymbol([48, 52, 55, 60]), null); // il Do due volte
+  assert.strictEqual(T.chordSymbol([48, 52]), null);
+
+  // chordInfo(pc, tipo, base, rivolto)
+  assert.deepStrictEqual(T.chordInfo(0, 'maj', 60, 1), { symbol: 'C/E', nameIt: 'Do maggiore', midis: [64, 67, 72], notes: ['E', 'G', 'C'], notesIt: ['Mi', 'Sol', 'Do'], inversion: 1, inversionIt: 'primo rivolto', readAs: null });
+  assert.strictEqual(T.chordInfo(0, 'maj', 60, 2).symbol, 'C/G');
+  assert.strictEqual(T.chordInfo(0, 'maj', 60, 2).inversionIt, 'secondo rivolto');
+  assert.strictEqual(T.chordInfo(7, '7', 48, 3).inversionIt, 'terzo rivolto');
+  assert.strictEqual(T.chordInfo(0, 'maj', 60, 3), null); // la triade non ha terzo rivolto
+  assert.strictEqual(T.chordInfo(0, 'maj', 60, -1), null);
+  assert.strictEqual(T.chordInfo(0, '6', 60, 1).symbol, 'C6/E');
+  assert.strictEqual(T.chordInfo(0, '6', 60, 1).readAs, 'Am7/E'); // le stesse note si leggono anche così (regola del riconoscimento)
+  assert.strictEqual(T.chordInfo(0, 'dim7', 48, 1).symbol, 'Cdim7/D#');
+  assert.strictEqual(T.chordInfo(0, 'dim7', 48, 1).readAs, 'D#dim7');
+  assert.strictEqual(T.chordInfo(0, 'dim7', 48, 1).nameIt, 'Do diminuito di settima');
+  T.CHORD_TYPES.forEach((c) => { for (let pc = 0; pc < 12; pc++) for (let inv = 0; inv <= T.maxInversion(c.id); inv++) {
+    const i = T.chordInfo(pc, c.id, 48, inv), tag = c.id + ' ' + pc + ' ' + inv, bass = NAMES[i.midis[0] % 12];
+    assert.deepStrictEqual(i.midis, T.chordMidis(48 + pc, c.id, inv), tag);
+    assert.strictEqual(i.symbol, NAMES[pc] + c.suffix + (inv ? '/' + bass : ''), tag);
+    assert.strictEqual(i.inversion, inv, tag);
+    assert.strictEqual(i.inversionIt, T.INVERSIONS_IT[inv], tag);
+    assert.deepStrictEqual(i.notes, i.midis.map((m) => T.noteName(m).replace(/\d+$/, '')), 'notes dal basso ' + tag);
+    assert.deepStrictEqual(i.notesIt, i.midis.map((m) => T.noteNameIt(m).replace(/\d+$/, '')), tag);
+    assert.strictEqual(i.notes[0], bass, tag);
+    // readAs: come lo leggerebbe chordSymbol, solo se diverso da quello scelto
+    assert.strictEqual(i.readAs, T.chordSymbol(i.midis) === i.symbol ? null : T.chordSymbol(i.midis), tag);
+  } });
 }
 
 // --- gruppo da suonare ora: i bersagli ancora da suonare sul primo battito rimasto
@@ -592,6 +724,7 @@ const at = (i) => 10000 + targets[i].beat * 1000;
   assert.deepStrictEqual(T.sanitizeSettings(undefined), {});
   assert.deepStrictEqual(T.sanitizeSettings('{non json'), {});     // JSON rotto
   assert.deepStrictEqual(T.sanitizeSettings('[1,2]'), {});         // non è un oggetto
+  assert.deepStrictEqual(T.sanitizeSettings(JSON.stringify({ ...ok, chordclef: 'bass', chordSel: { clef: 'treble' } })), ok); // chiavi sconosciute (es. la vecchia scelta della chiave degli accordi): ignorate senza errori
   assert.deepStrictEqual(T.sanitizeSettings('42'), {});
   // ogni campo non valido si scarta, gli altri restano
   const bad = { exercise: '', mode: 'boh', bpm: 999, tol: 'cento', calib: null, metro: 'si', sound: 1, guide: true, keys: 50, tab: 'altro', open: 'x', extra: 1 };
