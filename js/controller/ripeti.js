@@ -12,18 +12,20 @@ function scheduleLapClicks(n, L = loopRun, hands = $('plays').value) {
   const t = T.lapTiming(n, L.p);
   scheduleNotes(hands, L.a0, L.p.beatMs, (t.goMs - L.p.firstMs) / L.p.beatMs, L.p.fromBeat, L.p.toBeat, L.bpm);
 }
+// Numero (da 1) del giro in corso: `base` sono i giri già chiusi prima di un riavvio automatico a tempo, che riparte da zero l'orologio ma non l'elenco.
+const lapNo = (L = loopRun) => L.base + L.lap + 1;
 function resetLaps() { lapList = []; renderLaps(); }
 function renderLaps() {
   const box = $('laps');
   box.hidden = !lapList.length && !loopRun;
   if (box.hidden) { box.textContent = ''; return; }
-  const s = T.loopSummary(lapList.map((l) => l.percent)), now = loopRun ? `Giro in corso: ${loopRun.lap + 1}` : '';
+  const s = T.loopSummary(lapList.map((l) => l.percent)), now = loopRun ? `Giro in corso: ${lapNo()}` : '';
   box.innerHTML = `<div class="lapsum">${[now, s.laps ? `giri finiti: ${s.laps} · ultimo ${s.last}% · migliore ${s.best}% · media ${s.mean}%` : 'nessun giro ancora finito'].filter(Boolean).join(' · ')}</div><ol>`
     + lapList.slice(-12).map((l) => `<li${l.percent === s.best ? ' class="best"' : ''}>Giro ${l.n}: ${l.percent}% ${'★'.repeat(l.stars)}${'☆'.repeat(3 - l.stars)}</li>`).join('') + '</ol>';
 }
 // Chiude il punteggio del giro in corso (sessione finita o scaduta).
 function recordLap() {
-  const L = loopRun, s = T.summary(session), g = T.grade(s, mode), n = L.lap + 1;
+  const L = loopRun, s = T.summary(session), g = T.grade(s, mode), n = lapNo(L);
   L.recorded = true;
   lapList.push({ n, percent: g.percent, stars: g.stars });
   const full = coversWholeScore();
@@ -67,8 +69,8 @@ function lapDone() {
     if (!$('loop').checked) { endLoop(); return; }
     loopRun.lap++; loopRun.recorded = false; resetLapDetail();
     session = new T.WaitSession(targets, { fromBeat: fromBeatNow(), toBeat: toBeatNow(), hands: session.hands });
-    setStatus(`Giro ${loopRun.lap + 1}: suona ${focusLabel(session)}`);
-    renderLaps();
+    setStatus(`Giro ${lapNo()}: suona ${focusLabel(session)}`);
+    renderLaps(); showAttempt();
   }
   renderScore();
 }
@@ -78,6 +80,7 @@ function loopStep(now) {
   const L = loopRun, n = T.lapAt(now, L.p);
   if (n > L.lap) {
     session.expireAll();
+    if (autoRestartCheck() === true) return 'end'; // le note scadute proprio ora possono far scartare il giro invece di registrarlo
     if (!L.recorded) recordLap();
     if (!$('loop').checked) { endLoop(); return 'end'; }
     const t = T.lapTiming(n, L.p);
@@ -86,8 +89,8 @@ function loopStep(now) {
     countIn = L.p.gapBeats > 0 ? { firstClickMs: t.cueFirstMs - runCalibMs, beatMs: L.p.beatMs, countBeats: L.p.gapBeats } : null;
     for (let k = L.scheduled + 1; k <= n + 2; k++) scheduleLapClicks(k);
     L.scheduled = Math.max(L.scheduled, n + 2);
-    setStatus(`Giro ${n + 1}: suona ${startLabel()}`);
-    renderLaps();
+    setStatus(`Giro ${lapNo()}: suona ${startLabel()}`);
+    renderLaps(); showAttempt();
     return true;
   }
   if (session.finished && !L.recorded) { recordLap(); return true; }
@@ -120,6 +123,9 @@ function loop() {
   if (!running || !session) return;
   const now = performance.now();
   let dirty = session.tick(now);
+  const ar = autoRestartCheck();
+  if (ar === true) return;
+  dirty = dirty || !!ar;
   if (loopRun) { const r = loopStep(now); if (r === 'end') return; dirty = dirty || r; }
   if (mode === 'timed' && countIn) {
     const n = T.countdownAt(now, countIn.firstClickMs, countIn.beatMs, countIn.countBeats);

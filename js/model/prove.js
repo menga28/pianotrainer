@@ -51,7 +51,7 @@ async function loadRuns(selectId) {
 }
 
 // Registra il dettaglio della prova appena finita (la parte prima del primo await legge la sessione, che il resto della pagina può cambiare subito).
-async function saveRun(g, at) {
+async function saveRun(g, at, discarded) {
   const base = mode === 'timed' ? session.goMs : runT0, r1 = (v) => Math.round(v * 10) / 10;
   const run = T.cleanRunDetail({
     score: T.scoreKey(ex.name, session.hands), hands: session.hands, mode, percent: g.percent, stars: g.stars, bpm: mode === 'timed' ? Math.round(60000 / session.beatMs) : null, at,
@@ -60,6 +60,7 @@ async function saveRun(g, at) {
     notes: T.runNotes(session),
     events: runEvents.map((e) => ({ ...e, t: r1(e.t - base), offsetMs: e.offsetMs === undefined ? undefined : r1(e.offsetMs) })),
     log: runLog.slice(),
+    discarded,
   });
   if (!run) { console.error('[RUNS] dettaglio non valido, prova non salvata'); log('Dettaglio della prova non salvato (dati non validi)'); return; }
   const id = T.runId(run);

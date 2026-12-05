@@ -640,3 +640,120 @@ const { SRC, targets, mk, at } = require('./ausili.js');
     assert.strictEqual(T.bestRun(T.emptyProgress(), { score: S, mode: 'wait', bpm: null }), null);
   }
 }
+
+// --- tentativo interrotto (riavvio automatico, Ferma, Ricomincia): si salva se hai giocato qualcosa, col punteggio delle sole note già giudicate
+{
+  const N = targets.length, { PARTIAL_WEIGHT: PW, WRONG_PENALTY: WP } = T.GRADE;
+  // niente da salvare finché non c'è una nota giudicata o un tasto sbagliato (conta iniziale, fermato subito)
+  {
+    const s = mk();
+    assert.strictEqual(T.hasPlay(s), false);
+    s.press(targets[0].midi, at(0) - 5000); // nella conta: ignorato
+    assert.strictEqual(T.hasPlay(s), false);
+    assert.deepStrictEqual(T.playedGrade(s, 'timed'), { percent: 0, stars: 0 });
+  }
+  // un tasto sbagliato basta; il punteggio sulle sole note giudicate: una nota a tempo e una tardi su due giudicate, le altre non contano
+  {
+    const s = mk();
+    s.press(targets[0].midi === 60 ? 61 : 60, at(0));
+    assert.strictEqual(T.hasPlay(s), true);
+    const t = mk();
+    t.press(targets[0].midi, at(0) + 20);
+    assert.strictEqual(T.hasPlay(t), true);
+    assert.strictEqual(T.playedGrade(t, 'timed').percent, 100, 'una nota giudicata, giusta: 100% di quanto giocato (le altre sono pending, non mancate)');
+    t.press(targets[1].midi, at(1) + 150); // tardi
+    assert.strictEqual(T.playedGrade(t, 'timed').percent, Math.round(100 * (1 + PW) / 2));
+    const g = T.playedGrade(t, 'timed');
+    assert.strictEqual(g.stars, T.grade({ total: 2, ok: 1, early: 0, late: 1, short: 0, missed: 0, wrong: 0 }, 'timed').stars);
+    assert.ok(T.playedGrade(t, 'timed').percent > T.grade(T.summary(t), 'timed').percent, 'sul giocato è più alto che sul brano intero');
+  }
+  // coerenza con grade(): a sessione conclusa (nessuna nota pending) il punteggio è quello di sempre
+  {
+    const s = mk();
+    targets.forEach((t, i) => s.press(t.midi, at(i) + (i % 3 === 0 ? 150 : 10)));
+    s.press(targets[0].midi === 60 ? 61 : 60, at(0));
+    s.expireAll();
+    assert.strictEqual(T.summary(s).pending, 0);
+    assert.deepStrictEqual(T.playedGrade(s, 'timed'), T.grade(T.summary(s), 'timed'));
+  }
+  // «Aspetta»: giuste/(giuste+sbagliate) sulle note raggiunte
+  {
+    const w = new T.WaitSession(targets, {});
+    assert.strictEqual(T.hasPlay(w), false);
+    w.press(targets[0].midi === 60 ? 61 : 60); // sbagliata
+    assert.strictEqual(T.hasPlay(w), true);
+    w.press(targets[0].midi);
+    assert.strictEqual(T.playedGrade(w, 'wait').percent, 50, '1 nota giusta e 1 sbagliata: 50%');
+  }
+  // note saltate (dalla battuta scelta) non contano come giocate
+  {
+    const s = new T.TimedSession(targets, { bpm: 60, startMs: 10000, tolMs: 100, fromBeat: 4 });
+    assert.strictEqual(T.hasPlay(s), false);
+  }
+}
+
+// --- riavvio automatico: quando la percentuale scelta non si può più raggiungere
+{
+  const N = targets.length, { PARTIAL_WEIGHT: PW, WRONG_PENALTY: WP } = T.GRADE;
+  const pct = (points) => Math.round(100 * Math.max(0, points) / N);
+  // a tempo: le note ancora da suonare valgono tutte 1 (il massimo possibile)
+  {
+    const s = mk();
+    assert.strictEqual(T.bestPercent(s, 'timed'), 100);
+    assert.strictEqual(T.cannotReach(s, 'timed', 100), false); // nessun errore: 100% ancora possibile
+    s.press(targets[0].midi, at(0) + 50); // a tempo (entro la tolleranza)
+    assert.strictEqual(T.cannotReach(s, 'timed', 100), false);
+    s.press(targets[1].midi, at(1) + 150); // tardi (oltre ±100 ms, prima della scadenza): vale PARTIAL_WEIGHT
+    assert.strictEqual(T.bestPercent(s, 'timed'), pct(N - 1 + PW));
+    assert.strictEqual(T.cannotReach(s, 'timed', 100), true);
+    const best = T.bestPercent(s, 'timed');
+    assert.strictEqual(T.cannotReach(s, 'timed', best), false); // esattamente quel valore si può ancora fare
+    assert.strictEqual(T.cannotReach(s, 'timed', best + 1), true);
+  }
+  {
+    const s = mk(); // nota sbagliata: toglie WRONG_PENALTY ma la nota resta da suonare
+    s.press(targets[0].midi === 60 ? 61 : 60, at(0));
+    assert.strictEqual(T.bestPercent(s, 'timed'), pct(N - WP));
+    assert.strictEqual(T.cannotReach(s, 'timed', 100), true);
+    assert.strictEqual(T.cannotReach(s, 'timed', 90), false);
+  }
+  {
+    const s = mk(); // una nota mancata
+    s.tick(at(0) + 5000);
+    assert.strictEqual(T.bestPercent(s, 'timed'), pct(N - s.results.filter((r) => r.status === 'missed').length));
+    assert.strictEqual(T.cannotReach(s, 'timed', 100), true);
+    const all = mk(); all.tick(1e9);
+    assert.strictEqual(T.bestPercent(all, 'timed'), 0);
+    assert.strictEqual(T.cannotReach(all, 'timed', 1), true);
+    assert.strictEqual(T.cannotReach(all, 'timed', 0), false);
+  }
+  // 80%: si può sbagliare fino al 20% e non oltre (le soglie sono calcolate dalla formula del punteggio)
+  {
+    const s = mk();
+    let wrongs = 0;
+    while (!T.cannotReach(s, 'timed', 80) && wrongs < 100) { s.press(targets[0].midi === 60 ? 61 : 60, at(0)); wrongs++; }
+    const sm = (wrong) => ({ total: N, ok: N, early: 0, late: 0, short: 0, wrong });
+    assert.strictEqual(T.grade(sm(wrongs - 1), 'timed').percent >= 80, true, 'con un errore in meno si arriva ancora a 80');
+    assert.strictEqual(T.grade(sm(wrongs), 'timed').percent < 80, true, 'a quell\'errore non ci si arriva più');
+  }
+  // «Aspetta»: le note da suonare non pesano, contano solo gli errori fatti (giuste/(giuste+sbagliate))
+  {
+    const s = new T.WaitSession(targets);
+    assert.strictEqual(T.bestPercent(s, 'wait'), 100);
+    assert.strictEqual(T.cannotReach(s, 'wait', 100), false);
+    s.press(targets[0].midi === 60 ? 61 : 60);
+    assert.strictEqual(T.bestPercent(s, 'wait'), Math.round(100 * N / (N + 1)));
+    assert.strictEqual(T.cannotReach(s, 'wait', 100), true);
+    assert.strictEqual(T.cannotReach(s, 'wait', T.bestPercent(s, 'wait')), false);
+    let w = 1;
+    while (!T.cannotReach(s, 'wait', 80)) { s.press(targets[0].midi === 60 ? 61 : 60); w++; }
+    assert.strictEqual(Math.round(100 * N / (N + w)) < 80 && Math.round(100 * N / (N + w - 1)) >= 80, true);
+  }
+  // senza soglia (0, null) o senza note da suonare non si riparte mai
+  {
+    const s = mk(); s.tick(1e9);
+    [0, null, undefined, NaN].forEach((v) => assert.strictEqual(T.cannotReach(s, 'timed', v), false, 'soglia ' + v));
+    const none = new T.WaitSession(targets, { fromBeat: 1e9 });
+    assert.strictEqual(T.cannotReach(none, 'wait', 100), false);
+  }
+}

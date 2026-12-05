@@ -3,6 +3,9 @@ const EVENT_IT = { ok: 'a tempo', early: 'presto', late: 'tardi', wrong: 'sbagli
 const stClass = (t) => ({ ok: 'st-ok', early: 'st-early', late: 'st-late', missed: 'st-bad', short: 'st-bad', wrong: 'st-bad' })[t] || '';
 const msText = (v) => (v === null || v === undefined ? '–' : `${v > 0 ? '+' : ''}${v} ms`);
 const stars = (n) => '★'.repeat(n) + '☆'.repeat(3 - n);
+const DISCARD_IT = { auto: 'riavvio automatico', stop: 'fermata o ricominciata' };
+// Riga dell'elenco per un tentativo scartato: quante note ha giocato e il punteggio sulle sole note giocate (il resto del brano non è stato provato).
+const discardedText = (run) => `scartata (${DISCARD_IT[run.discarded]}) · ${run.notes.filter((n) => n.status !== 'pending').length} note · ${run.percent}%`;
 const when = (iso) => new Date(iso).toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short' });
 function cell(tr, text, cls, tag = 'td') { const c = document.createElement(tag); c.textContent = text; if (cls) c.className = cls; tr.appendChild(c); return c; }
 function makeTable(heads, rows) {
@@ -64,7 +67,7 @@ async function renderRuns(selectId) {
     const box = $('runslist'); box.innerHTML = '';
     if (!items.some((x) => x.id === runsAsk)) runsAsk = null;
     const t = makeTable(['Data', 'Spartito', 'Modalità', 'Risultato', ''], items.map((run) => [
-      [when(run.at)], [run.score], [(run.mode === 'timed' ? 'a tempo' + (run.bpm ? ' ' + run.bpm : '') : 'aspetta') + (run.fromBeat > 0 ? ' (parziale)' : '')], [`${stars(run.stars)} ${run.percent}%`], ['', 'act'],
+      [when(run.at)], [run.score], [(run.mode === 'timed' ? 'a tempo' + (run.bpm ? ' ' + run.bpm : '') : 'aspetta') + (run.fromBeat > 0 ? ' (parziale)' : '')], [run.discarded ? discardedText(run) : `${stars(run.stars)} ${run.percent}%`, run.discarded ? 'st-late' : ''], ['', 'act'],
     ]));
     t.tHead.rows[0].cells[4].setAttribute('aria-label', 'Azioni');
     let focusEl = null;
@@ -112,7 +115,7 @@ function showRun(L) {
   $('lastdetail').hidden = !L;
   if (!L) return;
   const timed = L.mode === 'timed', st = L.settings || {};
-  $('lastinfo').textContent = `${when(L.at)} · ${L.score} · ${timed ? 'a tempo' + (L.bpm ? ' ' + L.bpm + ' BPM' : '') : 'aspetta'}${L.fromBeat > 0 ? ' · dalla battuta ' + (Math.floor(L.fromBeat / L.beatsPerBar) + 1) : ''}`;
+  $('lastinfo').textContent = `${when(L.at)} · ${L.score} · ${timed ? 'a tempo' + (L.bpm ? ' ' + L.bpm + ' BPM' : '') : 'aspetta'}${L.fromBeat > 0 ? ' · dalla battuta ' + (Math.floor(L.fromBeat / L.beatsPerBar) + 1) : ''}${L.discarded ? ' · scartata (' + DISCARD_IT[L.discarded] + '): le note non suonate sono «non suonata»' : ''}`;
   $('lastinfo').className = 'lastmeta';
   showResult({ percent: L.percent, stars: L.stars }, '', L.mode, $('lastresult'));
   const sum = T.summary({ results: L.notes });

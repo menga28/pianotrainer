@@ -2,6 +2,75 @@
 //TODO: le prove sono unite a qualunque BPM e a qualunque versione dello spartito (le note si riconoscono da battito e altezze): un errore a 40 BPM pesa come uno a 120
 const KIND_IT = { missed: 'note mancate', late: 'note in ritardo', early: 'note in anticipo', short: 'note lasciate troppo presto', wrong: 'tasti sbagliati' };
 const TREND_IT = { better: ['↘ meglio', 'st-ok'], worse: ['↗ peggio', 'st-bad'], same: ['→ uguale', ''] };
+// Righe di «Dove sbagli di più» selezionabili: clic = una riga, Ctrl/Cmd+clic aggiunge o toglie, Maiusc+clic intervallo, trascinando col mouse più righe (logica in T.pickRows/T.pickDrag); le note scelte si evidenziano sullo spartito con un riquadro dorato (`pickmark`, non è un colore dei tempi) e la pagina scorre fin lì solo se nessuna è in vista. Selezione per spartito+mano+modalità (si perde se cambiano), ritrovata per chiave dopo ogni nuovo calcolo.
+//TODO: selezione e riquadri provati solo con node (T.pickRows/T.pickDrag) e non in un browser; col tocco niente trascinamento (si seleziona una riga per volta, senza Ctrl/Maiusc); il riquadro non distingue le note scelte tra loro
+let pickShown = [], pickState = null, pickScope = '', pickKeys = [], pickDrag = null, pickPtr = '';
+const pickScopeNow = () => `${curKey()}|${$('mode').value}`;
+function clearPickMarks() { document.querySelectorAll('#score .pickmark').forEach((el) => el.remove()); }
+function paintPicked() {
+  clearPickMarks();
+  const svg = $('score').querySelector('svg');
+  if (!svg || !ex || !pickKeys.length || pickScope !== pickScopeNow()) return;
+  const idx = targetIdx(), NS = 'http://www.w3.org/2000/svg';
+  pickKeys.forEach((k) => {
+    const i = idx.get(k), b = i === undefined ? null : weakBox(i);
+    if (!b) return;
+    const el = document.createElementNS(NS, 'rect');
+    el.setAttribute('class', 'pickmark'); el.setAttribute('x', b.x - 17); el.setAttribute('y', b.top - 16); el.setAttribute('width', 34); el.setAttribute('height', b.bottom - b.top + 32); el.setAttribute('rx', 9);
+    el.setAttribute('fill', '#f5b301'); el.setAttribute('fill-opacity', '.22'); el.setAttribute('stroke', '#f5b301'); el.setAttribute('stroke-width', '3');
+    svg.insertBefore(el, svg.firstChild);
+  });
+}
+// Porta in vista le note scelte: se nessun riquadro è visibile nella finestra, centra il primo.
+function revealPicked() {
+  const rects = [...document.querySelectorAll('#score .pickmark')].map((m) => m.getBoundingClientRect()).filter((r) => r.width > 0);
+  if (!rects.length || rects.some((r) => r.bottom > 70 && r.top < innerHeight - 20)) return;
+  const dy = T.centerScrollDelta(rects[0].top, rects[0].bottom, innerHeight);
+  if (Math.abs(dy) >= 4) window.scrollBy({ top: dy, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+function setPick(state, table) {
+  pickState = state; pickScope = pickScopeNow();
+  pickKeys = state ? state.rows.map((i) => pickShown[i]).filter(Boolean).map(T.pickKey) : [];
+  if (table) [...table.tBodies[0].rows].forEach((tr, i) => { const on = !!state && state.rows.includes(i); tr.classList.toggle('sel', on); tr.setAttribute('aria-selected', String(on)); });
+  paintPicked();
+}
+function wirePick(table) {
+  const tb = table.tBodies[0], trs = [...tb.rows], max = trs.length;
+  table.classList.add('weaktbl');
+  trs.forEach((tr, i) => { tr.classList.add('pick'); tr.tabIndex = 0; tr.dataset.i = i; });
+  setPick(pickState, table);
+  const idxOf = (e) => { const tr = e.target.closest && e.target.closest('tr.pick'); return tr ? Number(tr.dataset.i) : -1; };
+  const mods = (e) => ({ shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, max });
+  tb.addEventListener('pointerdown', (e) => {
+    pickPtr = e.pointerType;
+    const i = idxOf(e);
+    if (e.pointerType !== 'mouse' || e.button !== 0 || i < 0) return;
+    const m = mods(e), before = pickState;
+    setPick(T.pickRows(before, i, m), table);
+    if (!m.shift) pickDrag = { anchor: i, base: m.ctrl && before ? before.rows : [], table, moved: false };
+    else revealPicked();
+  });
+  tb.addEventListener('pointerover', (e) => {
+    const i = idxOf(e);
+    if (!pickDrag || pickDrag.table !== table || i < 0 || (i === pickDrag.anchor && !pickDrag.moved)) return;
+    pickDrag.moved = true;
+    setPick({ rows: T.pickDrag(pickDrag.base, pickDrag.anchor, i, max), anchor: pickDrag.anchor }, table);
+  });
+  tb.addEventListener('click', (e) => {
+    const i = idxOf(e);
+    if (pickPtr === 'mouse' || i < 0) return; // il mouse è già gestito da pointerdown
+    setPick(T.pickRows(pickState, i, { max }), table); revealPicked();
+  });
+  tb.addEventListener('keydown', (e) => {
+    const i = idxOf(e);
+    if (i < 0) return;
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPick(T.pickRows(pickState, i, mods(e)), table); revealPicked(); }
+    else if (e.key === 'Escape') { setPick(null, table); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const t = trs[i + (e.key === 'ArrowDown' ? 1 : -1)]; if (t) t.focus(); }
+  });
+}
+document.addEventListener('pointerup', () => { if (!pickDrag) return; pickDrag = null; revealPicked(); });
+document.addEventListener('pointercancel', () => { pickDrag = null; });
 let weakSeq = 0, weakCache = new Map(), weakVersion = 0;
 function weakStats(name, m) {
   if (weakVersion !== RunDB.version) { weakCache.clear(); weakVersion = RunDB.version; }
@@ -23,6 +92,7 @@ function weakStats(name, m) {
 }
 async function renderWeak() {
   renderBarMap(); applyWeak(); // stessi dati e stessi momenti: prove nuove, spartito, mano o modalità cambiati
+  if (pickScope !== pickScopeNow()) { pickState = null; pickKeys = []; clearPickMarks(); } // altro spartito, mano o modalità: la selezione non vale più
   const seq = ++weakSeq, box = $('weak');
   const name = curKey(), m = $('mode').value;
   const mt = m === 'timed' ? 'a tempo' : 'aspetta';
@@ -36,6 +106,8 @@ async function renderWeak() {
   box.innerHTML = '';
   p('Dove sbagli di più', 'weaktitle');
   const { st, bpb } = res;
+  const keep = pickScope === pickScopeNow() ? pickKeys : [];
+  pickShown = []; pickKeys = []; pickState = null; clearPickMarks(); // senza tabella (nessuna prova, nessun errore) non c'è selezione
   if (!st.runs) { p(`Nessuna prova «${mt}» con dettaglio su questo spartito: dopo la prossima qui vedi le note su cui sbagli, l'errore più comune e come cambia nel tempo.`); return; }
   const totalErr = Object.values(st.kinds).reduce((a, b) => a + b, 0);
   p(`Calcolato su ${st.runs} ${st.runs === 1 ? 'prova' : 'prove'} «${mt}» di questo spartito.`, 'weakline lastmeta');
@@ -45,7 +117,9 @@ async function renderWeak() {
   const hard = st.bars.filter((b) => b.errors > 0).slice(0, 3);
   if (hard.length) p('Battute più difficili: ' + hard.map((b) => `${b.bar} (${Math.round(100 * b.rate)}% di errori)`).join(', ') + '.');
   const names = (ms) => ms.map(T.noteName).join(', ');
-  const rows = st.notes.filter((n) => n.errors > 0).slice(0, 8).map((n) => {
+  pickShown = st.notes.filter((n) => n.errors > 0).slice(0, 8);
+  { const rows = T.pickKeepKeys(keep, pickShown); pickState = rows.length ? { rows, anchor: rows[0] } : null; }
+  const rows = pickShown.map((n) => {
     const what = [];
     if (n.counts.late) what.push(`tardi ×${n.counts.late}`);
     if (n.counts.early) what.push(`presto ×${n.counts.early}`);
@@ -56,8 +130,11 @@ async function renderWeak() {
     return [[`${bar + 1} · ${+(n.beat - bar * bpb + 1).toFixed(2)}`], [names(n.midis)], [`${n.errors}/${n.runs} (${Math.round(100 * n.rate)}%)`, 'num'], [what.join('; ')], [m === 'timed' ? msText(n.meanOffsetMs === null ? null : Math.round(n.meanOffsetMs)) : '–', 'num'], tr];
   });
   const wrap = document.createElement('div'); wrap.className = 'tablewrap';
-  wrap.appendChild(makeTable(['Battuta · battito', 'Nota', 'Errori', 'Cosa succede', 'Scarto medio', 'Andamento'], rows));
+  const table = makeTable(['Battuta · battito', 'Nota', 'Errori', 'Cosa succede', 'Scarto medio', 'Andamento'], rows);
+  wrap.appendChild(table);
   box.appendChild(wrap);
+  wirePick(table);
+  p('Clic su una riga: la evidenzia sullo spartito (riquadro dorato). Ctrl+clic ne aggiunge o toglie una, Maiusc+clic seleziona un intervallo, con il mouse puoi anche trascinare sulle righe; Esc toglie la selezione.', 'weakline lastmeta');
   p('Andamento: ultime 5 prove contro le precedenti (servono almeno 3 e 3). Scarto medio: positivo = in ritardo.', 'weakline lastmeta');
 }
 // Mappa battuta × giorno (T.barMapAcc): una riga per giorno (gli ultimi BARMAP_DAYS), una colonna per battuta, più scuro = più note giuste; vuoto = battuta non suonata quel giorno. Colore della mano scelta (come nel grafico); non usa i colori a tempo.

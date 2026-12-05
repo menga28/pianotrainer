@@ -4,6 +4,8 @@
 const WEAK_COLOR = '#0e7490', WEAK_KIND_IT = { late: 'in ritardo', early: 'in anticipo', short: 'rilasciata troppo presto', missed: 'mancata', wrong: 'tasto sbagliato' };
 let vfPos = new Map(), weakMarkSeq = 0;
 const weakOn = () => { const el = $('weakon'); return !!(el && el.checked); };
+// Indice del bersaglio dello spartito per ogni nota delle statistiche (chiave battito|altezze, T.pickKey).
+function targetIdx() { const idx = new Map(); targets.forEach((t, i) => idx.set(T.pickKey(t), i)); return idx; }
 function clearWeakMarks() { document.querySelectorAll('#score .weakmark').forEach((el) => el.remove()); }
 // Dove disegnare la nota i: colonna x e righi (top/bottom) in coordinate dello SVG; null se la posizione non è nota.
 function weakBox(i) {
@@ -15,12 +17,11 @@ function paintWeak(st) {
   const hint = $('weakhint'), svg = $('score').querySelector('svg');
   hint.hidden = !weakOn();
   if (!weakOn() || !svg || !ex) return;
-  const spots = T.weakSpots(st), idx = new Map();
-  targets.forEach((t, i) => idx.set(`${+t.beat.toFixed(4)}|${t.midis.join('+')}`, i));
+  const spots = T.weakSpots(st), idx = targetIdx();
   const NS = 'http://www.w3.org/2000/svg', where = `${HAND_IT[T.splitScoreKey(curKey()).hands]}, ${$('mode').value === 'timed' ? 'a tempo' : 'aspetta'}`;
   let drawn = 0;
   spots.forEach((sp) => {
-    const i = idx.get(`${+sp.beat.toFixed(4)}|${sp.midis.join('+')}`), b = i === undefined ? null : weakBox(i);
+    const i = idx.get(T.pickKey(sp)), b = i === undefined ? null : weakBox(i);
     if (!b) return;
     const el = document.createElementNS(NS, 'rect');
     el.setAttribute('class', 'weakmark'); el.setAttribute('x', b.x - 15); el.setAttribute('y', b.top - 14); el.setAttribute('width', 30); el.setAttribute('height', b.bottom - b.top + 28); el.setAttribute('rx', 8);

@@ -126,6 +126,10 @@
           </select>
           <span class="hint">Durante la prova a tempo senti le note scritte, per sincronizzarti. «Ascolta» suona le mani scelte in «Mani da suonare».</span>
         </label>
+        <label class="field"><span class="lab">Volume del sito <span class="valpill"><span id="sitevolv">100</span>&nbsp;%</span></span>
+          <input id="sitevol" type="range" min="0" max="150" step="5" value="100">
+          <span class="hint">Il pianoforte di «Ascolta» e di «Il sito suona»; non cambia il click né il suono che fai tu. Si regola anche mentre suona.</span>
+        </label>
         <div class="srows">
           <label class="srow switch"><input id="sound" type="checkbox" role="switch" autocomplete="off">
             <span class="stxt">Suono nel browser<small>Spunta solo se la pianola non suona già via fluidsynth.</small></span>
@@ -166,6 +170,7 @@
   <div id="hud" aria-hidden="true">
     <div id="bestbadge" hidden></div>
     <div id="lapbadge" hidden></div>
+    <div id="tentbadge" hidden></div>
     <div id="countdown" hidden></div>
     <div id="beats" hidden></div>
   </div>
@@ -188,6 +193,11 @@
       <label class="mini switch"><input id="loop" type="checkbox" role="switch" autocomplete="off"><span>Ripeti</span></label>
       <label class="mini" id="gapbox" hidden><span class="lab">Respiro</span><span class="inl"><input id="loopgap" type="number" min="0" max="4" value="1" inputmode="numeric"> <span class="unit">battiti</span></span></label>
       <label class="mini"><span class="lab">Conta</span><span class="inl"><input id="countn" type="number" min="1" max="8" value="4" inputmode="numeric"> <span class="unit">battiti</span></span></label>
+    </div>
+    <div class="ctrlgroup">
+      <span class="gl">Obiettivo</span>
+      <label class="mini switch" title="Se con gli errori fatti non puoi più arrivare alla percentuale scelta, la prova ricomincia da capo da sola."><input id="autorestart" type="checkbox" role="switch" autocomplete="off"><span>Riparti da capo</span></label>
+      <label class="mini" id="autobox" hidden><span class="lab">Percentuale da raggiungere</span><span class="inl"><input id="autopct" type="number" min="1" max="100" value="100" inputmode="numeric"> <span class="unit">%</span></span></label>
     </div>
   </div>
   <small class="hintline">Tocca una battuta nello spartito per ripartire da lì, o trascina su più battute per sceglierne un intervallo («Ripeti» lo suona in ciclo, i giri non entrano nei record). Tasti: R = ricomincia, Esc = ferma. Dalla pianola, anche a metà brano: primo e ultimo tasto premuti insieme = ricomincia. A tempo la conta scende 4, 3, 2, 1: al «Via!» suoni la prima nota.</small>
@@ -225,6 +235,7 @@
 <details class="card sec" id="progcard" open>
 <summary><h2>Progressi</h2></summary>
   <div id="stats" class="stats"></div>
+  <label class="mini chartopt" for="chartrange"><span>Prove nel grafico</span><select id="chartrange"><option value="30">ultime 30</option><option value="100">ultime 100</option><option value="0" selected>tutte</option></select></label>
   <div id="chart"></div>
   <div class="chartleg" id="chartleg" hidden></div>
   <div id="barmap"></div>
@@ -315,6 +326,7 @@
   <li>Il metronomo si sente se «Metronomo» è acceso; il BPM più lento aiuta a imparare il passaggio.</li>
 </ol>
 <p><b>Il sito suona (a tempo)</b>, nelle Impostazioni, fa sentire le note scritte anche durante la prova a tempo: tutto lo spartito, solo la mano destra o solo la sinistra (utile per provare una mano sentendo l'altra). Tu suoni, il programma ti valuta come sempre. In «Aspetta» non c'è nulla da sincronizzare e non suona.</p>
+<p><b>Volume del sito</b>, sempre nelle Impostazioni («Suono e aiuti»), alza o abbassa il pianoforte di «Ascolta» e di «Il sito suona» (da 0 a 150%; 100% è il livello normale) e lo puoi spostare anche mentre suona. Non cambia il metronomo né il suono che fai tu con la pianola o il «Suono nel browser»; si ricorda dopo il ricaricamento.</p>
 <p>La prima volta il sito carica il suono del pianoforte (circa 2 MB, una frazione di secondo). Il suono è registrato da un pianoforte vero (Salamander Grand Piano, di Alexander Holm, licenza CC BY 3.0); se non si carica, il sito usa un suono sintetico.</p>
 </details>
 
@@ -326,6 +338,7 @@
   <li><b>Respiro</b> sono i battiti di pausa tra un giro e l'altro.</li>
   <li>L'interruttore <b>Selezione</b> toglie e rimette la selezione: spento si suona tutto il brano, riacceso tornano le stesse battute. Sceglierne altre la sostituisce.</li>
 </ol>
+<p><b>Riparti da capo</b> (gruppo «Obiettivo», sotto i controlli): scegli una percentuale e accendi l'interruttore. Appena con gli errori fatti non puoi più arrivarci, la prova ricomincia da sola, senza che tu tocchi niente: con 100% al primo errore (anche una nota solo un po' in anticipo o in ritardo), con 80% quando hai perso più o meno il 20% dei punti. In alto a destra vedi il numero del tentativo e il tuo obiettivo; i tentativi interrotti non contano per i record e il grafico, ma si salvano tra le prove come «scartati», così «Dove sbagli di più» vede anche dove sbagli quando ricominci. Con «Ripeti» vale per il giro in corso: in «Aspetta» il giro riparte subito; a tempo il giro scartato non conta e riparti subito, con una nuova conta. I giri già finiti restano nell'elenco.</p>
 <p>A tempo ogni giro finisce al confine dell'intervallo (le note non suonate sono mancate) e riparte con i colori azzerati; a ogni giro finito la percentuale e le stelle di quel giro restano fisse in alto a destra, accanto ai pallini, mentre suoni il giro dopo, e l'elenco dei giri mostra il punteggio di ognuno. Se il giro copre tutto il brano (dalla prima all'ultima battuta) conta come una prova intera: ogni giro finito si salva con il suo punteggio e finisce nei progressi. I giri su un intervallo non toccano record e grafico, ma si salvano e compaiono nella mappa «Battuta per battuta nel tempo». Intervallo e «Ripeti» si ricordano alla riapertura.</p>
 </details>
 
@@ -369,10 +382,10 @@
 <details class="card sec">
 <summary><h2>Progressi, prove e «Dove sbagli di più»</h2></summary>
 <ul>
-  <li><b>Progressi</b>: «Serie» (giorni consecutivi con almeno una prova), «Obiettivo della settimana» (di default 5 prove da 85% in su da lunedì: numero e percentuale li scegli tu nelle impostazioni, «Obiettivo della settimana») e «Questo spartito» (miglior risultato e numero di prove). Il grafico mostra le ultime 30 prove dello spartito scelto, una per punto: cerchio pieno = a tempo, quadrato vuoto = aspetta; il colore dice la mano (nero insieme, azzurro scuro destra, marrone sinistra), così vedi come cambia la progressione di ogni mano e di tutte e due; fasce gialle per 1, 2 e 3 stelle (3 stelle = il giallo più pieno) con, a destra, quante prove hai in ogni fascia; righe verticali per giorni, settimane o mesi. Passa sul punto per data, ora, BPM e risultato.</li>
-  <li><b>Prove</b>: ogni prova arrivata in fondo si salva per intero. Elenco a pagine (10, dalla più recente, filtrabile sullo spartito scelto, con le mani scelte); un clic su una riga mostra una riga per nota (esito e scarto in ms) e tutti i tasti premuti con il tempo. «Elimina» toglie la prova (con conferma, non si può annullare).</li>
+  <li><b>Progressi</b>: «Serie» (giorni consecutivi con almeno una prova), «Obiettivo della settimana» (di default 5 prove da 85% in su da lunedì: numero e percentuale li scegli tu nelle impostazioni, «Obiettivo della settimana») e «Questo spartito» (miglior risultato e numero di prove). Il grafico mostra le prove dello spartito scelto, una per punto (il menu «Prove nel grafico» sceglie ultime 30, ultime 100 o tutte): cerchio pieno = a tempo, quadrato vuoto = aspetta; il colore dice la mano (nero insieme, azzurro scuro destra, marrone sinistra), così vedi come cambia la progressione di ogni mano e di tutte e due; fasce gialle per 1, 2 e 3 stelle (3 stelle = il giallo più pieno) con, a destra, quante prove hai in ogni fascia; righe verticali per giorni, settimane o mesi. Passa sul punto per data, ora, BPM e risultato.</li>
+  <li><b>Prove</b>: ogni prova si salva per intero, anche quando la interrompi o riparte da sola (riga «scartata», con le note giocate e la percentuale sulle sole note giocate: non entra nel grafico né nei record, ma conta in «Dove sbagli di più»). Elenco a pagine (10, dalla più recente, filtrabile sullo spartito scelto, con le mani scelte); un clic su una riga mostra una riga per nota (esito e scarto in ms) e tutti i tasti premuti con il tempo. «Elimina» toglie la prova (con conferma, non si può annullare).</li>
   <li><b>Punti deboli sullo spartito</b>: l'interruttore «Punti deboli» (in alto a destra nella sezione Spartito) segna con un riquadro tratteggiato azzurro scuro le note su cui sbagli più spesso nelle ultime 5 prove, per lo spartito, la mano e la modalità scelti. Una nota è segnata se l'hai suonata almeno 3 volte e ne hai sbagliate almeno 2 su 5; ne compaiono al massimo 6, le peggiori. Passa il mouse sul riquadro per vedere che errore fai. Non cambia la prova.</li>
-  <li><b>Dove sbagli di più</b>: dall'insieme delle prove dello spartito scelto, l'errore più comune, gli scambi più frequenti (nota suonata al posto di un'altra), le battute più difficili e le note con più errori con il loro andamento.</li>
+  <li><b>Dove sbagli di più</b> (clic su una riga della tabella: la nota si evidenzia sullo spartito con un riquadro dorato, e la pagina scorre fin lì se non la vedi; con <kbd>Ctrl</kbd>+clic ne aggiungi o togli una, con <kbd>Maiusc</kbd>+clic scegli un intervallo di righe, oppure trascini il mouse sulle righe; <kbd>Esc</kbd> toglie la selezione): dall'insieme delle prove dello spartito scelto, l'errore più comune, gli scambi più frequenti (nota suonata al posto di un'altra), le battute più difficili e le note con più errori con il loro andamento.</li>
 </ul>
 <p>I dati stanno nel browser e, se la pagina è servita da <code>server.py</code> (o dal Docker), anche sul server in un database: la pillola in alto dice «sul server» o «solo in questo browser». Non c'è login: chi raggiunge il server può leggere e scrivere i dati.</p>
 </details>

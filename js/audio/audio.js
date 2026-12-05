@@ -72,27 +72,34 @@ function loadPiano() {
   });
   return piano.promise;
 }
-// Una nota a `when` (secondi di contesto) lunga `dur` secondi e col volume `gain`: dal campione più vicino trasposto, tenuta fino a dur e poi smorzata; senza campione, dal sintetizzatore.
-function pianoNote(midi, when, dur, gain) {
-  const sm = T.pianoSample(midi), buf = piano.buffers.get(sm.file);
-  if (!buf) { pianoSynth(midi, when, dur, gain); return; }
+// Volume del sito (cursore «Volume del sito», in %): un nodo davanti a noteBus per le sole note programmate dal sito, regolabile anche mentre suonano; le note che suoni tu (`playNote`) vanno direttamente a noteBus.
+const siteVolume = () => Number($('sitevol').value) / 100;
+//TODO: cursore e nodo `siteBus` provati solo con `node --check` e il test di `siteVol`, non in un browser né all'orecchio (regolazione a suono in corso, picchi oltre il 100 %)
+function noteDest(site) {
   if (!noteBus) { noteBus = audio.createGain(); noteBus.connect(audio.destination); }
+  if (!site) return noteBus;
+  if (!siteBus) { siteBus = audio.createGain(); siteBus.gain.value = siteVolume(); siteBus.connect(noteBus); }
+  return siteBus;
+}
+// Una nota a `when` (secondi di contesto) lunga `dur` secondi e col volume `gain`: dal campione più vicino trasposto, tenuta fino a dur e poi smorzata; senza campione, dal sintetizzatore. `site` = nota del sito (segue il cursore del volume).
+function pianoNote(midi, when, dur, gain, site) {
+  const sm = T.pianoSample(midi), buf = piano.buffers.get(sm.file);
+  if (!buf) { pianoSynth(midi, when, dur, gain, site); return; }
   const src = audio.createBufferSource(), g = audio.createGain();
   src.buffer = buf; src.playbackRate.value = sm.rate;
   g.gain.setValueAtTime(gain, when); g.gain.setTargetAtTime(0, when + dur, 0.08);
-  src.connect(g).connect(noteBus); src.start(when, piano.onset.get(sm.file) || 0); src.stop(when + dur + 0.6);
+  src.connect(g).connect(noteDest(site)); src.start(when, piano.onset.get(sm.file) || 0); src.stop(when + dur + 0.6);
   noteOscs.push(src);
   src.onended = () => { const i = noteOscs.indexOf(src); if (i >= 0) noteOscs.splice(i, 1); g.disconnect(); };
 }
 // Ripiego senza campioni: triangolare più una sinusoide all'ottava, attacco rapido e caduta che continua per tutta la durata, poi un breve rilascio.
-function pianoSynth(midi, when, dur, gain) {
-  if (!noteBus) { noteBus = audio.createGain(); noteBus.connect(audio.destination); }
+function pianoSynth(midi, when, dur, gain, site) {
   const f = 440 * 2 ** ((midi - 69) / 12), g = audio.createGain(), peak = gain * 0.15, tau = 0.9;
   g.gain.setValueAtTime(0.0001, when);
   g.gain.linearRampToValueAtTime(peak, when + 0.008);
   g.gain.exponentialRampToValueAtTime(Math.max(peak * Math.exp(-dur / tau), 0.0002), when + dur);
   g.gain.exponentialRampToValueAtTime(0.0001, when + dur + 0.12);
-  g.connect(noteBus);
+  g.connect(noteDest(site));
   [['triangle', f, 1], ['sine', f * 2, 0.35]].forEach(([type, freq, k], j) => {
     const o = audio.createOscillator(), v = audio.createGain();
     o.type = type; o.frequency.value = freq; v.gain.value = k;
@@ -104,13 +111,14 @@ function pianoSynth(midi, when, dur, gain) {
 function stopNotes() {
   noteOscs.forEach((o) => { try { o.stop(); } catch (e) { console.warn('[AUDIO] nota già ferma', e.message); } });
   noteOscs = [];
+  if (siteBus) { siteBus.disconnect(); siteBus = null; }
   if (noteBus) { noteBus.disconnect(); noteBus = null; }
 }
 // Programma le note dello spartito sull'asse del metronomo: la nota che cade a fromBeat suona al battito k0 (dall'origine a0, in secondi di contesto). Solo le note nell'intervallo, per le mani scelte.
 function scheduleNotes(hands, a0, beatMs, k0, fromBeat, toBeat, bpm) {
   const list = T.playbackSchedule(T.playbackPick(playNotes, hands), fromBeat, toBeat, k0), together = new Map();
   list.forEach((n) => together.set(n.k, (together.get(n.k) || 0) + 1));
-  list.forEach((n) => pianoNote(n.midi, a0 + (n.k * beatMs) / 1000, T.noteSeconds(n.beats, bpm), T.noteGain(together.get(n.k))));
+  list.forEach((n) => pianoNote(n.midi, a0 + (n.k * beatMs) / 1000, T.noteSeconds(n.beats, bpm), T.noteGain(together.get(n.k)), true));
 }
 function applyMetro() { if (clickBus) clickBus.gain.value = $('metro').checked ? 1 : 0; }
 function playNote(midi) {

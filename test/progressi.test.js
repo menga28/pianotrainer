@@ -260,6 +260,28 @@ const { targets, mk, at } = require('./ausili.js');
     assert.deepStrictEqual(Object.keys(T.emptyProgress()).sort(), ['deleted', 'history', 'records', 'version']);
   }
 
+  // tentativo scartato: `discarded` = 'auto' (riavvio automatico) o 'stop' (fermato o ricominciato); le note non ancora suonate restano 'pending'; valori sconosciuti si tolgono, la prova resta valida
+  {
+    const D = (why, o) => L(Object.assign({ discarded: why, notes: L().notes.map((n, k) => (k ? { ...n, status: 'pending', offsetMs: null, wrong: [] } : n)) }, o));
+    for (const why of ['auto', 'stop']) assert.strictEqual(T.cleanRunDetail(D(why)).discarded, why);
+    assert.deepStrictEqual(T.cleanRunDetail(D('auto')).notes, D('auto').notes);
+    assert.strictEqual(T.cleanRunDetail(L()).discarded, undefined, 'una prova normale non ha il campo');
+    for (const bad of ['boh', 1, true, null, '', {}]) { const r = T.cleanRunDetail(D(bad)); assert.ok(r); assert.strictEqual(r.discarded, undefined); }
+    assert.deepStrictEqual(T.cleanRunDetail(JSON.parse(JSON.stringify(D('stop')))), D('stop'));
+    assert.strictEqual(T.runDigest(D('auto')).discarded, 'auto');
+    assert.strictEqual('discarded' in T.runDigest(L()), false);
+    assert.strictEqual(T.runId(D('auto')), T.runId(L()), 'l\'id non dipende dal campo');
+    // le statistiche per nota usano le note giocate dei tentativi scartati e saltano le pending
+    const S = (extra) => L(Object.assign({ score: 'Q', at: '2026-12-04T10:00:00.000Z' }, extra));
+    const full = S({ notes: [{ i: 0, beat: 0, midis: [60], status: 'ok', offsetMs: 5, wrong: [] }, { i: 1, beat: 1, midis: [62], status: 'ok', offsetMs: 5, wrong: [] }] });
+    const cut = S({ at: '2026-12-04T10:05:00.000Z', discarded: 'auto', notes: [{ i: 0, beat: 0, midis: [60], status: 'ok', offsetMs: 5, wrong: [] }, { i: 1, beat: 1, midis: [62], status: 'early', offsetMs: -150, wrong: [] }, { i: 2, beat: 2, midis: [64], status: 'pending', offsetMs: null, wrong: [] }] });
+    const st = T.noteStats([full, cut].map(T.cleanRunDetail), 'Q', 'timed');
+    assert.strictEqual(st.runs, 2);
+    const byBeat = (b) => st.notes.find((n) => n.beat === b);
+    assert.strictEqual(byBeat(1).runs, 2); assert.strictEqual(byBeat(1).errors, 1, 'l\'errore del tentativo scartato conta');
+    assert.strictEqual(byBeat(2), undefined, 'la nota mai raggiunta non conta');
+  }
+
   // runDigest: il riepilogo di una prova per elenco e statistiche (senza tasti, registro e impostazioni): id = runId, tutto il resto è la prova stessa
   {
     const d = T.runDigest(L());
@@ -547,4 +569,37 @@ const { targets, mk, at } = require('./ausili.js');
     [[L2.minPercent[0], true], [L2.minPercent[1], true], [L2.minPercent[0] - 1, false], [L2.minPercent[1] + 1, false], [85.5, false], ['85', false]].forEach(([v, keep]) =>
       assert.strictEqual('goalPercent' in T.sanitizeSettings(JSON.stringify({ goalPercent: v })), keep, 'goalPercent ' + v));
   }
+}
+
+// --- selezione di righe in una tabella (clic, Ctrl, Maiusc, trascinamento): T.pickRows e T.pickDrag
+{
+  const S = (rows, anchor) => ({ rows, anchor });
+  const none = T.pickRows(undefined, 0); // stato assente = nessuna selezione
+  assert.deepStrictEqual(none, S([0], 0));
+  // clic semplice: solo quella riga; un secondo clic sull'unica riga selezionata la toglie
+  assert.deepStrictEqual(T.pickRows(S([1, 3], 3), 2), S([2], 2));
+  assert.deepStrictEqual(T.pickRows(S([2], 2), 2), S([], 2));
+  assert.deepStrictEqual(T.pickRows(S([1, 2], 2), 2), S([2], 2), 'con più righe il clic semplice tiene solo quella');
+  // Ctrl (o Cmd): aggiunge o toglie la riga, le altre restano; l'ancora diventa la riga cliccata
+  assert.deepStrictEqual(T.pickRows(S([0], 0), 3, { ctrl: true }), S([0, 3], 3));
+  assert.deepStrictEqual(T.pickRows(S([0, 3], 3), 0, { ctrl: true }), S([3], 0));
+  assert.deepStrictEqual(T.pickRows(S([5, 1], 1), 3, { ctrl: true }).rows, [1, 3, 5], 'righe sempre ordinate');
+  // Maiusc: intervallo dall'ancora alla riga (anche all'indietro), l'ancora non si sposta
+  assert.deepStrictEqual(T.pickRows(S([1], 1), 4, { shift: true }), S([1, 2, 3, 4], 1));
+  assert.deepStrictEqual(T.pickRows(S([4], 4), 1, { shift: true }), S([1, 2, 3, 4], 4));
+  assert.deepStrictEqual(T.pickRows(S([1, 2, 3], 1), 2, { shift: true }), S([1, 2], 1), 'Maiusc sostituisce la selezione di prima');
+  assert.deepStrictEqual(T.pickRows(undefined, 2, { shift: true }), S([2], 2), 'senza ancora Maiusc vale come clic');
+  assert.deepStrictEqual(T.pickRows(S([0, 6], 6), 3, { shift: true, ctrl: true }), S([0, 3, 4, 5, 6], 6), 'Ctrl+Maiusc aggiunge l\'intervallo');
+  // trascinamento: dall'ancora alla riga sotto il mouse, sopra la selezione di partenza (vuota senza Ctrl)
+  assert.deepStrictEqual(T.pickDrag([], 2, 5), [2, 3, 4, 5]);
+  assert.deepStrictEqual(T.pickDrag([], 5, 2), [2, 3, 4, 5]);
+  assert.deepStrictEqual(T.pickDrag([0, 7], 3, 4), [0, 3, 4, 7]);
+  assert.deepStrictEqual(T.pickDrag([3], 3, 3), [3]);
+  // indici fuori dalla tabella (n righe) si scartano
+  assert.deepStrictEqual(T.pickRows(S([0], 0), 9, { shift: true, max: 4 }), S([0], 0), 'riga fuori tabella: nessun cambiamento');
+  assert.deepStrictEqual(T.pickDrag([], 2, 9, 4), [2, 3]);
+  // dopo un nuovo calcolo le righe si ritrovano per chiave (battito e altezze), non per posizione
+  assert.deepStrictEqual(T.pickKeepKeys(['1|60', '2.5|62+65'], [{ beat: 2.5, midis: [62, 65] }, { beat: 0, midis: [60] }, { beat: 1, midis: [60] }]), [0, 2], 'rimappa');
+  assert.strictEqual(T.pickKey({ beat: 2.5, midis: [62, 65] }), '2.5|62+65');
+  assert.strictEqual(T.pickKey({ beat: 0.1 + 0.2, midis: [60] }), '0.3|60', 'battiti frazionari senza errori di arrotondamento');
 }

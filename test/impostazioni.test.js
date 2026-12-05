@@ -24,6 +24,15 @@ const T = require('../trainer.js');
   // quali note suona il sito nella prova a tempo: solo i quattro valori noti
   ['none', 'all', 'right', 'left'].forEach((v) => assert.strictEqual(T.sanitizeSettings(JSON.stringify({ plays: v })).plays, v, 'plays ' + v));
   ['boh', 1, null, ''].forEach((v) => assert.ok(!('plays' in T.sanitizeSettings(JSON.stringify({ plays: v }))), 'plays non valido ' + v));
+  // volume delle note suonate dal sito (percentuale intera 0-150, 100 = quello di prima)
+  [0, 1, 100, 150].forEach((v) => assert.strictEqual(T.sanitizeSettings(JSON.stringify({ siteVol: v })).siteVol, v, 'siteVol ' + v));
+  [-1, 151, 50.5, '80', null, NaN, true].forEach((v) => assert.ok(!('siteVol' in T.sanitizeSettings(JSON.stringify({ siteVol: v }))), 'siteVol non valido ' + v));
+  // riavvio automatico: interruttore e percentuale da raggiungere (intero 1-100)
+  assert.strictEqual(T.sanitizeSettings(JSON.stringify({ autoRestart: true })).autoRestart, true);
+  assert.ok(!('autoRestart' in T.sanitizeSettings(JSON.stringify({ autoRestart: 'sì' }))));
+  [1, 80, 100].forEach((v) => assert.strictEqual(T.sanitizeSettings(JSON.stringify({ autoPct: v })).autoPct, v, 'autoPct ' + v));
+  [0, 101, -5, 80.5, '80', null].forEach((v) => assert.ok(!('autoPct' in T.sanitizeSettings(JSON.stringify({ autoPct: v }))), 'autoPct non valido ' + v));
+  assert.deepStrictEqual(T.SITE_VOL, { min: 0, max: 150, dflt: 100 });
   // nelle sezioni aperte/chiuse contano solo i booleani
   assert.deepStrictEqual(T.sanitizeSettings(JSON.stringify({ open: { A: true, B: 'x', C: false } })).open, { A: true, C: false });
 }

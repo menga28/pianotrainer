@@ -101,10 +101,10 @@
   #bestbadge small { font-size: .75rem; color: var(--muted); font-weight: 600; }
   #bestbadge b { font-size: 1.7rem; font-weight: 800; letter-spacing: -.02em; }
   #bestbadge.new { border-color: #f5b301; }
-  #lapbadge { flex: none; display: grid; justify-items: center; gap: 2px; padding: 4px 12px; border-radius: 14px; border: 2px solid var(--ink); font-variant-numeric: tabular-nums; line-height: 1.1; }
-  #lapbadge[hidden] { display: none; }
-  #lapbadge small { font-size: .75rem; color: var(--muted); font-weight: 600; }
-  #lapbadge b { font-size: 1.7rem; font-weight: 800; letter-spacing: -.02em; }
+  #lapbadge, #tentbadge { flex: none; display: grid; justify-items: center; gap: 2px; padding: 4px 12px; border-radius: 14px; border: 2px solid var(--ink); font-variant-numeric: tabular-nums; line-height: 1.1; }
+  #lapbadge[hidden], #tentbadge[hidden] { display: none; }
+  #lapbadge small, #tentbadge small { font-size: .75rem; color: var(--muted); font-weight: 600; }
+  #lapbadge b, #tentbadge b { font-size: 1.7rem; font-weight: 800; letter-spacing: -.02em; }
   #lapbadge i { font-style: normal; font-size: .8rem; color: #f5b301; letter-spacing: 1px; }
   .statusrow #status { flex: 1 1 200px; }
   #result, #lastresult { display: flex; align-items: center; gap: 6px 18px; flex-wrap: wrap; margin-top: 14px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
@@ -149,7 +149,7 @@
   #score { touch-action: pan-y pinch-zoom; -webkit-user-select: none; user-select: none; }
   .mini.switch { min-height: 44px; align-items: center; gap: 10px; cursor: pointer; }
   .mini.switch input { cursor: pointer; }
-  #gapbox[hidden] { display: none; }
+  #gapbox[hidden], #autobox[hidden] { display: none; }
   #laps { margin-top: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; font-size: .95rem; }
   #laps[hidden] { display: none; }
   #laps .lapsum { font-weight: 600; margin-bottom: 6px; }
@@ -217,9 +217,13 @@
   .runsbar label { display: flex; align-items: center; gap: 10px; font-size: .9rem; font-weight: 600; color: var(--muted); }
   .runsbar select { font-size: 16px; min-height: 44px; width: auto; }
   .runsbar .lastmeta { margin: 0; }
+  .chartopt { margin: 0 0 6px; }
+  .chartopt select { font-size: 16px; min-height: 44px; width: auto; }
   table.lr tr.pick { cursor: pointer; }
   table.lr tr.pick:hover td { background: #f6f7f9; }
   table.lr tr.pick.sel td { background: #eef3ff; font-weight: 600; }
+  table.lr.weaktbl tr.pick { user-select: none; -webkit-user-select: none; }
+  table.lr.weaktbl tr.pick.sel td { background: #fff4cc; }
   table.lr tr.pick:focus-visible { outline: 2px solid var(--cur); outline-offset: -2px; }
   .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 16px; margin: 10px 0 4px; font-size: .9rem; color: var(--muted); }
   .pager[hidden] { display: none; }
@@ -444,9 +448,9 @@
     #hud { gap: 6px; padding: 6px 8px; top: 6px; right: 8px; max-width: calc(100vw - 16px); }
     #hud #beats { gap: 6px; }
     #hud #countdown { min-width: 52px; height: 52px; font-size: 1.8rem; }
-    #hud #lapbadge, #hud #bestbadge { padding: 2px 8px; }
+    #hud #lapbadge, #hud #bestbadge, #hud #tentbadge { padding: 2px 8px; }
     #hud #bestbadge b { font-size: 1.4rem; }
-    #hud #lapbadge b { font-size: 1.4rem; }
+    #hud #lapbadge b, #hud #tentbadge b { font-size: 1.4rem; }
   }
 
   /* Suggerimenti nostri (js/view/suggerimenti.js): scuri, compaiono in fretta con una piccola scivolata verso la freccia. Colore neutro: nessun significato di tempo. */

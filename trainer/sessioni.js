@@ -216,8 +216,31 @@
     return { percent, stars: GRADE.STAR_MIN.filter((m) => percent >= m).length };
   }
 
+  // La percentuale più alta con cui la prova può ancora finire: gli errori già fatti restano, le note ancora da suonare (e le tenute in corso) si contano tutte a tempo. In «Aspetta» le note da suonare non pesano (finiscono sempre giuste), contano solo gli errori fatti. Senza note da valutare: 0.
+  function bestPercent(session, mode) {
+    const s = summary(session);
+    return grade({ ...s, ok: s.ok + s.pending, pending: 0 }, mode).percent;
+  }
+  // Tentativo interrotto (riavvio automatico, Ferma, Ricomincia): hasPlay dice se vale la pena salvarlo (almeno una nota già giudicata o un tasto sbagliato; la conta e le note saltate non contano);
+  // playedGrade è il punteggio delle sole note già giudicate (quelle ancora da suonare, pending, non sono mancate: l'intero brano non è stato provato), 0 se non ce ne sono.
+  function hasPlay(session) {
+    const s = summary(session);
+    return s.total - s.pending > 0 || s.wrong > 0;
+  }
+  function playedGrade(session, mode) {
+    const s = summary(session), judged = s.total - s.pending;
+    return judged > 0 ? grade({ ...s, total: judged, pending: 0 }, mode) : { percent: 0, stars: 0 };
+  }
+
+  // Riavvio automatico: vero se la prova non può più arrivare a `minPercent` (es. 80 con più errori di quanti ne ammette l'80%). Soglia assente o 0 e prove senza note da valutare: mai.
+  function cannotReach(session, mode, minPercent) {
+    if (!(minPercent > 0)) return false;
+    const s = summary(session);
+    return s.total > 0 && bestPercent(session, mode) < minPercent;
+  }
+
   return {
-    api: { HANDS, inHands, hasBothHands, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade },
+    api: { HANDS, inHands, hasBothHands, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade, bestPercent, cannotReach, hasPlay, playedGrade },
     shared: {  },
   };
 });

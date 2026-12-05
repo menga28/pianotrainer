@@ -12,7 +12,7 @@ let ex, measures, bassMeasures, targets = [], totalBeats = 0, osmdEls = [], osmd
 let audio = null, midiAccess = null, flash = null;
 let clickBus = null, clickOscs = [];
 // «Ascolta»: noteBus e noteOscs sono il suono delle note scritte (separato dal metronomo); playNotes = tutte le note dello spartito caricato; listenRun = { firstClickMs, startMs, endMs, beatMs, countBeats, fromBeat, toBeat } mentre il sito suona senza valutare.
-let noteBus = null, noteOscs = [], playNotes = [], listenRun = null, listenKey = '';
+let noteBus = null, siteBus = null, noteOscs = [], playNotes = [], listenRun = null, listenKey = '';
 let anchors = [], staveYs = [], playEl = null, beatEls = [], lastBeatKey = '', followRow = null;
 // Ripartenza: battuta da cui parte la prova (da 1), battito di inizio di ogni battuta e riquadri delle battute nello SVG (null se non disponibili).
 let savedRange = null; // selezione messa da parte dall'interruttore «Selezione» spento

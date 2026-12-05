@@ -85,7 +85,7 @@ document.querySelectorAll('details.sec').forEach((d) => d.addEventListener('togg
 $('gototeoria').onclick = (e) => { e.preventDefault(); showTab('teoria'); showTopic('tastiera'); $('keyssec').open = true; };
 $('exercise').onchange = () => { $('hands').value = SPARTITI[Number($('exercise').value)].hands || 'both'; loadExercise(); };
 $('exercise').addEventListener('change', () => { $('scoremsg').textContent = ''; renderProgress(); renderWeak(); renderRuns(); });
-['goalruns', 'goalpct'].forEach((id) => $(id).addEventListener('change', () => renderProgress()));
+['goalruns', 'goalpct', 'chartrange'].forEach((id) => $(id).addEventListener('change', () => renderProgress()));
 // Il grafico è disegnato alla larghezza della sezione (testi sempre leggibili): si rifà se la finestra cambia o la sezione si apre.
 let progTimer = 0;
 let layoutTimer = 0;
@@ -94,7 +94,10 @@ $('progcard').addEventListener('toggle', () => { if ($('progcard').open) renderP
 $('metro').onchange = applyMetro;
 $('mode').onchange = () => { stop(); renderScore(); setStatus(idleStatus()); renderWeak(); };
 $('hands').onchange = () => { stop(); osmdPainted = []; renderScore(); setStatus(idleStatus()); renderProgress(); renderWeak(); renderRuns(); };
+$('autorestart').onchange = () => { syncAutoRestart(); showAttempt(); };
+$('autopct').oninput = () => showAttempt();
 $('tol').oninput = () => { $('tolv').textContent = $('tol').value; };
+$('sitevol').oninput = () => { $('sitevolv').textContent = $('sitevol').value; if (siteBus) siteBus.gain.value = siteVolume(); };
 //TODO: in modalità a tempo l'AudioContext parte solo dopo un gesto; con la sola pianola (nessun clic né tasto PC) `start` ora lo dice in pagina (dopo 1,5 s) invece di partire muto; non provato con la Q49 vera
 addEventListener('pointerdown', () => ensureAudio(), { once: true });
 addEventListener('keydown', () => ensureAudio(), { once: true });

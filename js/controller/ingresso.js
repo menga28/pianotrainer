@@ -26,7 +26,7 @@ function noteOn(midi, t, src) {
     log(`${src}: ${T.noteNameBoth(midi)} (${midi}) tasto di ripartenza (non conta come nota): premi anche ${T.noteNameBoth(midi === restartG.low ? restartG.high : restartG.low)} entro ${restartG.windowMs} ms per ricominciare`);
     return;
   }
-  if (rs === 'done') { log(`${src}: ${T.noteNameBoth(midi)} (${midi}) primo e ultimo tasto insieme: ricomincio${running ? ' (prova in corso interrotta, non si salva)' : ''}`); start(); return; }
+  if (rs === 'done') { log(`${src}: ${T.noteNameBoth(midi)} (${midi}) primo e ultimo tasto insieme: ricomincio${running ? ' (prova in corso interrotta)' : ''}`); start(); return; }
   if (listenRun) return;
   const starter = !running && T.startsOn(session, targets, midi, fromBeatNow(), toBeatNow(), handsNow());
   if (starter) { start(); log(`${src}: ${T.noteNameBoth(midi)} (${midi}) prima nota: parto (${mode}, ${targets.length} note)`); }
@@ -45,6 +45,7 @@ function noteOn(midi, t, src) {
   else if (mode === 'wait' && r.type === 'ok' && !session.finished) setStatus(`Bene! Ora ${focusLabel(session)}`);
   else if (mode === 'timed' && (r.type === 'early' || r.type === 'late')) setStatus(`${what}: ${r.type === 'early' ? 'presto' : 'tardi'} di ${Math.abs(Math.round(r.offsetMs))} ms${holdHint(r)}`);
   else if (mode === 'timed' && r.type === 'ok') setStatus(`${what}: a tempo${holdHint(r)}`);
+  if (autoRestartCheck()) return;
   if (session.finished) { if (loopRun) lapDone(); else finish(); } else renderScore();
 }
 

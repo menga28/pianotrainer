@@ -1,5 +1,4 @@
 // ---------- Prove: il dettaglio di ogni prova sta in un archivio a parte (IndexedDB nel browser, tabella runs del DB SQLite sul server), i progressi restano solo riepiloghi
-//TODO: si salva solo la prova arrivata in fondo: una prova fermata a metà (Ferma, Esc, cambio spartito) non lascia traccia, anche se i suoi tasti e il registro servirebbero per capire cosa è andato storto
 //TODO: una macchina nuova scarica dal server il dettaglio di tutte le prove (a blocchi): con migliaia di prove sono decine di MB una tantum; si potrebbe scaricare solo il riepilogo con le note (bastano a elenco e statistiche) e il resto (tasti, registro) alla prima apertura di una prova
 // IndexedDB ha due archivi: `runs` (id -> dettaglio intero, si legge solo aprendo una prova) e `sums` (riepilogo con le note, T.runDigest, con gli indici per spartito e per spartito+modalità: elenco paginato, conteggi e statistiche
 // a cursore senza mai caricare tutto). Se IndexedDB non c'è o è bloccato (es. navigazione privata di alcuni browser) si ripiega su una Map in memoria e la pagina lo dice: le prove valgono finché la pagina resta aperta (con il server vengono comunque inviate).

@@ -1,11 +1,13 @@
-// Sezione «Progressi»: serie di giorni, obiettivo della settimana (su tutto lo storico) e grafico delle ultime prove dello spartito scelto (percentuale per prova, asse x = ordine delle prove).
-const CHART_RUNS = 30;
+// Sezione «Progressi»: serie di giorni, obiettivo della settimana (su tutto lo storico) e grafico delle prove dello spartito scelto (percentuale per prova, asse x = ordine delle prove).
+// Quante prove mostrare lo sceglie #chartrange (ultime 30, ultime 100 o tutte, il default; 0 = tutte): non si salva, a ogni apertura si riparte da «tutte».
+//TODO: con lo storico pieno (HISTORY_MAX = 1000 prove) «tutte» è un punto ogni 0,6 px e non si legge: da provare con tante prove; se serve, default alle ultime 100 o salvataggio della scelta in sanitizeSettings
+const chartRuns = () => Number($('chartrange').value) || Infinity;
 // Obiettivo scelto nelle impostazioni (i campi vuoti o fuori limiti tornano al default dentro T.weekGoal).
 const weekGoalSetting = () => ({ runs: Number($('goalruns').value), minPercent: Number($('goalpct').value) });
 const HAND_INK = { both: 'var(--ink)', right: '#0e7490', left: '#92400e' }, HAND_IT = { both: 'insieme', right: 'mano destra', left: 'mano sinistra' };
 function renderProgress() {
   const base = SPARTITI[Number($('exercise').value)].name, name = curKey(), now = new Date(), hist = progress.history;
-  const st = T.streak(hist, now), wk = T.weekGoal(hist, now, weekGoalSetting()), series = T.seriesAllHands(hist, base, CHART_RUNS);
+  const st = T.streak(hist, now), wk = T.weekGoal(hist, now, weekGoalSetting()), series = T.seriesAllHands(hist, base, chartRuns());
   const recs = ['wait', 'timed'].map((m) => progress.records[T.recordKey(name, m)]).filter(Boolean);
   const best = recs.length ? Math.max(...recs.map((r) => r.percent)) : null, total = hist.filter((h) => h.score === name).length;
   $('stats').innerHTML =
@@ -39,7 +41,7 @@ function renderProgress() {
   const ly = bandY.map((b) => (b.top + b.bot) / 2 + 4);
   if (ly[0] - ly[1] < 13) ly[1] = ly[0] - 13;
   if (ly[1] - ly[2] < 13) ly[2] = Math.max(8, ly[1] - 13);
-  const counted = [0, 1, 2].map((k) => `<text x="${W - R + 8}" y="${ly[k]}" style="fill:var(--ink);font-weight:700">${'★'.repeat(k + 1)} ${counts[k]}<title>${counts[k]} ${counts[k] === 1 ? 'prova' : 'prove'} con ${k + 1} ${k ? 'stelle' : 'stella'} (tra le ultime ${n})</title></text>`).join('');
+  const counted = [0, 1, 2].map((k) => `<text x="${W - R + 8}" y="${ly[k]}" style="fill:var(--ink);font-weight:700">${'★'.repeat(k + 1)} ${counts[k]}<title>${counts[k]} ${counts[k] === 1 ? 'prova' : 'prove'} con ${k + 1} ${k ? 'stelle' : 'stella'} (tra le ${n} mostrate)</title></text>`).join('');
   const sp = T.chartSpans(series), stepX = n > 1 ? (W - L - R) / (n - 1) : W - L - R;
   const edgeX = (i) => (i === 0 ? L : i === sp.spans.length ? W - R : x(sp.spans[i].from) - stepX / 2);
   const MESI = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
@@ -52,5 +54,5 @@ function renderProgress() {
     [0, 1, 2].map((k) => `<span><i class="sw" style="background:${STAR_YELLOW};opacity:${STAR_ALPHA[k]}"></i>${'★'.repeat(k + 1)}</span>`).join('') +
     `<span>a destra: prove per numero di stelle · righe grigie: soglie a tempo (60, 85, 95) · righe verticali: ${unitName}</span>`;
   const last = series[n - 1], top = Math.max(...series.map((r) => r.percent));
-  $('chart').innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ultime ${n} prove di ${base}${present.length > 1 || present[0] !== 'both' ? ' (' + present.map((h) => HAND_IT[h]).join(', ') + ')' : ''}: dal ${fmt(series[0].at)} al ${fmt(last.at)}, ultimo risultato ${last.percent}%, migliore ${top}%; prove con 1 stella ${counts[0]}, con 2 stelle ${counts[1]}, con 3 stelle ${counts[2]}">${bands}${grid}${vlines}${lines}${counted}${labels}</svg>`;
+  $('chart').innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${n} prove di ${base}${present.length > 1 || present[0] !== 'both' ? ' (' + present.map((h) => HAND_IT[h]).join(', ') + ')' : ''}: dal ${fmt(series[0].at)} al ${fmt(last.at)}, ultimo risultato ${last.percent}%, migliore ${top}%; prove con 1 stella ${counts[0]}, con 2 stelle ${counts[1]}, con 3 stelle ${counts[2]}">${bands}${grid}${vlines}${lines}${counted}${labels}</svg>`;
 }

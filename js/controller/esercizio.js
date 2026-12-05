@@ -12,7 +12,7 @@ async function relayoutScore() {
   ({ targets, anchors, staveYs, playEl, totalBeats, bars, barStarts } = L);
   osmdEls = L.els; osmdPainted = []; beamSegs = L.beamSegs;
   osmdInfo = L.info; playNotes = L.playNotes;
-  infoClose(); renderScore(); drawStartMark(); applyWeak();
+  infoClose(); renderScore(); drawStartMark(); applyWeak(); paintPicked();
 }
 async function loadExercise() {
   const seq = ++loadSeq;
@@ -47,6 +47,6 @@ async function loadExercise() {
   buildBeats();
   renderKeyboard();
   stop(); renderScore(); $('chips').innerHTML = ''; setStatus(idleStatus());
-  applyWeak();
+  applyWeak(); paintPicked();
 }
 

@@ -58,6 +58,7 @@ $('to').onchange = () => setRange(fromBar, Math.max(fromBar, Number($('to').valu
 ['from', 'to', 'loopgap'].forEach((id) => $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); }));
 $('loop').onchange = () => {
   $('gapbox').hidden = !$('loop').checked;
+  syncAutoRestart(); showAttempt();
   drawStartMark();
   const looping = loopRun || (listenRun && listenRun.p);
   if (running && looping && !$('loop').checked) setStatus('Ripetizione: finisce alla fine di questo giro.');

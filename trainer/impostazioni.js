@@ -35,6 +35,9 @@
     return cleanMetroBpm(60000 / ((t[t.length - 1] - t[0]) / (t.length - 1)));
   }
 
+  // Volume delle note suonate dal sito («Ascolta» e «Il sito suona»), in percentuale: 100 = il livello calcolato da `noteGain`, oltre si amplifica (il picco del mix a 100 è 0,56-0,67, c'è margine).
+  const SITE_VOL = { min: 0, max: 150, dflt: 100 };
+
   // Impostazioni salvate nel browser (testo JSON): si tiene solo ciò che è valido e nei limiti, il resto si scarta.
   function sanitizeSettings(raw) {
     let o;
@@ -50,6 +53,7 @@
     if (inRange(o.count, 1, 8) && Number.isInteger(o.count)) out.count = o.count;
     if (['none', 'all', 'right', 'left'].includes(o.plays)) out.plays = o.plays;
     if (HANDS.includes(o.hands)) out.hands = o.hands;
+    if (isInt(o.siteVol, SITE_VOL.min, SITE_VOL.max)) out.siteVol = o.siteVol;
     ['metro', 'sound', 'guide'].forEach((k) => { if (typeof o[k] === 'boolean') out[k] = o[k]; });
     if (KEYBOARD_SIZES.includes(o.keys)) out.keys = o.keys;
     if (typeof o.topic === 'string' && o.topic && o.topic.length <= 40) out.topic = o.topic;
@@ -58,7 +62,8 @@
     if (isInt(o.fromBar, 1, 999)) out.fromBar = o.fromBar;
     if (isInt(o.toBar, 1, 999) && !(out.fromBar !== undefined && o.toBar < out.fromBar)) out.toBar = o.toBar;
     if (isInt(o.loopGap, 0, 4)) out.loopGap = o.loopGap;
-    ['loop', 'info', 'weak'].forEach((k) => { if (typeof o[k] === 'boolean') out[k] = o[k]; });
+    if (isInt(o.autoPct, 1, 100)) out.autoPct = o.autoPct;
+    ['loop', 'info', 'weak', 'autoRestart'].forEach((k) => { if (typeof o[k] === 'boolean') out[k] = o[k]; });
     if (isInt(o.metroBpm, METRO.bpmMin, METRO.bpmMax)) out.metroBpm = o.metroBpm;
     if (isInt(o.metroBeats, METRO.beatsMin, METRO.beatsMax)) out.metroBeats = o.metroBeats;
     if (isInt(o.goalRuns, ...WEEK_GOAL_LIMITS.runs)) out.goalRuns = o.goalRuns;
@@ -71,7 +76,7 @@
   }
 
   return {
-    api: { sanitizeSettings, METRO, cleanMetroBpm, cleanMetroBeats, metroStart, metroTicks, tapTempo },
+    api: { sanitizeSettings, SITE_VOL, METRO, cleanMetroBpm, cleanMetroBeats, metroStart, metroTicks, tapTempo },
     shared: {  },
   };
 });

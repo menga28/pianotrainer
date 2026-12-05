@@ -37,24 +37,84 @@ function scheduleClicks(a0, beatMs, countBeats, fromBeat, toBeat) {
   }
 }
 
+// Riavvio automatico («Riparti da capo» + «Percentuale da raggiungere», nel pannello dei controlli): appena gli errori fatti rendono impossibile arrivare alla percentuale (T.cannotReach: le note ancora da suonare valgono il massimo), la prova ricomincia da capo da sola. Il tentativo scartato non entra in record, storico e grafico, ma si salva nell'archivio come prova «scartata» (saveDiscard, come una prova fermata a metà): serve alle statistiche per nota e per battuta, che altrimenti vedrebbero solo i giri andati bene.
+// Con «Ripeti» vale per il giro in corso, i giri già chiusi restano nell'elenco (loopRun.discarded conta gli scartati): in «Aspetta» il giro riparte subito (stesso numero di giro); a tempo riparte l'orologio con una nuova conta (start() con keepLaps: elenco e scartati si tengono, loopRun.base fa continuare la numerazione).
+//TODO: non provato in un browser né con la pianola; il salvataggio dei tentativi scartati (saveDiscard) è provato solo nella logica (T.hasPlay, T.playedGrade), non in pagina
+let attemptNo = 1, keepAttempt = false, restartWhy = '', keepLaps = null;
+const autoPct = () => Math.min(100, Math.max(1, Math.round(Number($('autopct').value)) || 100));
+function autoRestartOn() { return $('autorestart').checked; }
+function syncAutoRestart() { $('autobox').hidden = !$('autorestart').checked; }
+function showAttempt() {
+  const el = $('tentbadge');
+  el.hidden = !(running && session !== undefined && autoRestartOn());
+  if (el.hidden) return;
+  const v = loopRun ? lapNo() : attemptNo;
+  const sub = loopRun ? `scartati ${loopRun.discarded} · obiettivo ${autoPct()}%` : `obiettivo ${autoPct()}%`;
+  el.innerHTML = `<small>${loopRun ? 'Giro' : 'Tentativo'}</small><b>${v}</b><small>${sub}</small>`;
+}
+// Salva il tentativo interrotto (why: 'auto' = riavvio automatico, 'stop' = Ferma/Ricomincia/cambio di prova) se hai giocato qualcosa (T.hasPlay). Si chiama prima di toccare sessione e registro; una sessione si salva una volta sola
+// (il riavvio automatico chiama start(), che chiama stop()). Un giro di Ripeti già registrato, la conta e l'Ascolta non contano.
+function saveDiscard(why) {
+  if (!running || !session || listenRun || session.discardSaved || (loopRun && loopRun.recorded) || !T.hasPlay(session)) return;
+  session.discardSaved = true;
+  const g = T.playedGrade(session, mode), s = T.summary(session);
+  log(`Tentativo scartato (${why === 'auto' ? 'riavvio automatico' : 'fermato o ricominciato'}): ${s.total - s.pending} note giocate su ${s.total}, ${g.percent}% sulle note giocate`);
+  saveRun(g, new Date().toISOString(), why);
+}
+function restartNote() { const n = restartWhy ? restartWhy + ' ' : ''; restartWhy = ''; return n; }
+// Chiamata a ogni nota, rilascio e fotogramma: se la percentuale non si può più raggiungere riparte e ritorna true (chi chiama deve smettere di toccare la sessione; con «Ripeti» ritorna 'lap': la ripetizione continua, lo schermo è già aggiornato).
+function autoRestartCheck() {
+  if (!running || !session || listenRun || !autoRestartOn()) return false;
+  const L = loopRun;
+  if (L && L.recorded) return false;
+  const pct = autoPct();
+  if (!T.cannotReach(session, mode, pct)) return false;
+  saveDiscard('auto');
+  const best = T.bestPercent(session, mode);
+  if (L) {
+    L.discarded++;
+    log(`Riavvio automatico: giro ${lapNo()} scartato, massimo raggiungibile ${best}% < ${pct}% (scartati ${L.discarded})`);
+    if (mode === 'wait') {
+      resetLapDetail();
+      session = new T.WaitSession(targets, { fromBeat: fromBeatNow(), toBeat: toBeatNow(), hands: session.hands });
+      setStatus(`Con gli errori fatti arrivi al massimo al ${best}%, meno del ${pct}%: il giro ${lapNo()} riparte. Suona ${focusLabel(session)}`);
+    } else {
+      keepLaps = { discarded: L.discarded }; keepAttempt = true;
+      restartWhy = `Con gli errori fatti arrivi al massimo al ${best}%, meno del ${pct}%: giro scartato, riparto con la conta.`;
+      start();
+      return true;
+    }
+    showAttempt(); renderLaps(); renderScore();
+    return 'lap';
+  }
+  attemptNo++; keepAttempt = true;
+  restartWhy = `Con gli errori fatti arrivi al massimo al ${best}%, meno del ${pct}%: ricomincio.`;
+  log(`Riavvio automatico: massimo raggiungibile ${best}% < ${pct}% (tentativo ${attemptNo})`);
+  start();
+  return true;
+}
+
 //TODO: conta alla rovescia, suoni della conta, «Via!» e ripartenza da una battuta verificati solo in Chromium headless con tasti sintetici (suoni contati, non ascoltati): da provare con audio, pianola e touch veri
 async function start() {
   blockedStart = false;
   if (mf.on) mfStop();
   stop();
   const seq = ++startSeq;
+  if (keepAttempt) keepAttempt = false; else { attemptNo = 1; restartWhy = ''; }
   mode = $('mode').value;
   const tolMs = Number($('tol').value), fromBeat = fromBeatNow(), toBeat = toBeatNow(), loopOn = $('loop').checked;
   if (!T.firstGroup(targets, fromBeat, toBeat, handsNow()).length) { setStatus(`${fromBar === toBar ? 'Nella battuta ' + fromBar : 'Dalla battuta ' + fromBar + ' alla ' + toBar} non ci sono note da suonare: scegli un'altra battuta.`); return; }
   $('chips').innerHTML = '';
-  resetLaps();
+  const keep = loopOn ? keepLaps : null; keepLaps = null;
+  if (!keep) resetLaps();
   const loopGap = Math.min(4, Math.max(0, Math.floor(Number($('loopgap').value)) || 0));
-  loopRun = loopOn ? { lap: 0, recorded: false, p: null, a0: 0, scheduled: 0, bpm: Number($('bpm').value), tolMs, gap: loopGap } : null;
+  loopRun = loopOn ? { lap: 0, recorded: false, p: null, a0: 0, scheduled: 0, bpm: Number($('bpm').value), tolMs, gap: loopGap, discarded: keep ? keep.discarded : 0, base: keep ? lapList.length : 0 } : null;
   renderLaps();
   running = true;
   runEvents = []; runLog = []; runT0 = performance.now(); runOutLat = null; runCalibMs = Number($('calib').value) || 0; collectLog = true;
   log(`Avvio: ${ex.name}, ${mode === 'timed' ? 'a tempo ' + Number($('bpm').value) + ' BPM, tolleranza ±' + tolMs + ' ms, calibrazione ' + Number($('calib').value) + ' ms, conta ' + $('countn').value : 'aspetta'}, dalla battuta ${fromBar} alla ${toBar}${loopOn ? ', in ripetizione (respiro ' + loopGap + ' battiti)' : ''}, metronomo ${$('metro').checked ? 'sì' : 'no'}, suono nel browser ${$('sound').checked ? 'sì' : 'no'}`);
   syncButtons();
+  showAttempt();
   showBeats(mode === 'timed');
   if (mode === 'timed') {
     setStatus('Attivo l\'audio…');
@@ -74,7 +134,7 @@ async function start() {
   }
   if (mode === 'wait') {
     session = new T.WaitSession(targets, { fromBeat, toBeat, hands: handsNow() });
-    setStatus(loopOn ? `Giro 1: suona ${focusLabel(session)}` : `Suona ${focusLabel(session)}`);
+    setStatus(restartNote() + (loopOn ? `Giro 1: suona ${focusLabel(session)}` : `Suona ${focusLabel(session)}`));
   } else {
     const bpm = Number($('bpm').value), beatMs = 60000 / bpm;
     const countBeats = Math.min(8, Math.max(1, Math.floor(Number($('countn').value)) || 4));
@@ -92,7 +152,7 @@ async function start() {
     }
     countIn = { firstClickMs: firstClickMs - runCalibMs, beatMs, countBeats };
     session = new T.TimedSession(targets, { bpm, startMs: firstClickMs + countBeats * beatMs - fromBeat * beatMs, tolMs, fromBeat, toBeat, hands: handsNow() });
-    setStatus(`${loopOn ? 'Giro 1: conta' : 'Conta'}… al «Via!» suona ${startLabel()}`);
+    setStatus(`${restartNote()}${loopOn ? `Giro ${lapNo()}: conta` : 'Conta'}… al «Via!» suona ${startLabel()}`);
     showCount(String(countBeats));
   }
   showBest(); // dopo aver creato la sessione: serve la sua mano e il suo intervallo
@@ -180,10 +240,11 @@ function endListen() {
 }
 
 function stop() {
+  saveDiscard('stop');
   startSeq++; collectLog = false; followRow = null;
   running = false; session = null; countIn = null; loopRun = null; listenRun = null; listenKey = '';
   $('result').hidden = true;
-  showLapBadge(); showBest();
+  showLapBadge(); showBest(); $('tentbadge').hidden = true;
   stopClicks();
   showBeats(false);
   showCount('');

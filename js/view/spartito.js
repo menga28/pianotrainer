@@ -90,6 +90,7 @@ function renderScore() {
   anchors = T.bridgeAnchors(anchors, perRow);
   drawStartMark();
   paintWeakCached();
+  paintPicked();
   playEl = document.createElementNS('http://www.w3.org/2000/svg', 'line');
   playEl.setAttribute('stroke', '#15171c'); playEl.setAttribute('stroke-width', '3'); playEl.setAttribute('stroke-linecap', 'round'); playEl.setAttribute('opacity', '.6');
   playEl.setAttribute('display', 'none');

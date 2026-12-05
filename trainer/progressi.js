@@ -35,8 +35,11 @@
   const cleanRun = (h) => (h && typeof h === 'object' && typeof h.score === 'string' && h.score && h.score.length <= 200 && okMode(h.mode) && cleanRecord(h) ? { score: h.score, mode: h.mode, ...cleanRecord(h) } : null);
 
   // Dettaglio di ogni prova (archivio a parte dai progressi: IndexedDB nel browser, tabella runs del DB SQLite sul server): come è andata ogni nota, ogni tasto premuto/rilasciato, le impostazioni e le righe del registro.
-  // { score, mode, percent, stars, bpm, at, fromBeat, beatsPerBar, settings, notes: [{ i, beat, midis, status, offsetMs, wrong }], events: [{ t, kind, midi, src, type, index?, offsetMs? }], log: [riga] }
+  // { score, mode, percent, stars, bpm, at, fromBeat, beatsPerBar, hands?, discarded?, settings, notes: [{ i, beat, midis, status, offsetMs, wrong }], events: [{ t, kind, midi, src, type, index?, offsetMs? }], log: [riga] }
   // t degli eventi in ms: a tempo dal «Via!» (negativo durante la conta), in «aspetta» dalla partenza. Le note non valide invalidano tutta la prova; eventi, impostazioni e righe di registro rotti si scartano uno a uno.
+  // discarded: tentativo interrotto prima della fine, salvato solo per le statistiche e il dettaglio (non entra in record, storico, grafico e obiettivo): 'auto' = riavvio automatico, 'stop' = fermato o ricominciato a mano.
+  // percent e stars sono quelli delle sole note già giudicate (T.playedGrade); le note non ancora suonate restano 'pending'.
+  const DISCARD_WHY = ['auto', 'stop'];
   const RUN_MAX = { notes: 500, events: 2000, log: 300, line: 200 };
   const NOTE_STATUS = ['ok', 'early', 'late', 'short', 'missed', 'pending'];
   const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
@@ -77,6 +80,7 @@
     const log = (Array.isArray(l.log) ? l.log : []).filter((x) => typeof x === 'string').map((x) => x.slice(0, RUN_MAX.line)).slice(-RUN_MAX.log);
     const out = { ...run, fromBeat: l.fromBeat, beatsPerBar: l.beatsPerBar, settings: cleanSettings(l.settings), notes, events, log };
     if (l.hands === 'right' || l.hands === 'left') out.hands = l.hands; // assente = entrambe (anche le prove salvate prima di questa scelta)
+    if (DISCARD_WHY.includes(l.discarded)) out.discarded = l.discarded; // assente = prova arrivata in fondo
     return out;
   }
 
@@ -95,6 +99,7 @@
     if (!l) return null;
     const d = { id: runId(l), score: l.score, mode: l.mode, percent: l.percent, stars: l.stars, bpm: l.bpm, at: l.at, fromBeat: l.fromBeat, beatsPerBar: l.beatsPerBar, notes: l.notes };
     if (l.hands) d.hands = l.hands;
+    if (l.discarded) d.discarded = l.discarded;
     return d;
   }
 
@@ -392,8 +397,41 @@
     return { runs: mine.length, good, target, minPercent, done: good >= target };
   }
 
+  // ---------- Selezione di righe in una tabella (clic, Ctrl/Cmd, Maiusc, trascinamento): stato { rows: indici ordinati, anchor: ultima riga cliccata o null }.
+  const rangeRows = (a, b, max = Infinity) => {
+    const out = [];
+    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) if (i >= 0 && i < max) out.push(i);
+    return out;
+  };
+  const sortedRows = (set) => [...set].sort((x, y) => x - y);
+  // Clic sulla riga i. Semplice: solo quella (di nuovo sull'unica selezionata: la toglie). Ctrl: la aggiunge o toglie. Maiusc: intervallo dall'ancora (sostituisce, con Ctrl si aggiunge); senza ancora vale come clic.
+  function pickRows(state, i, { shift = false, ctrl = false, max = Infinity } = {}) {
+    const st = state || { rows: [], anchor: null };
+    if (!Number.isInteger(i) || i < 0 || i >= max) return st;
+    const rows = new Set(st.rows);
+    if (shift && Number.isInteger(st.anchor)) {
+      const base = ctrl ? rows : new Set();
+      rangeRows(st.anchor, i, max).forEach((r) => base.add(r));
+      return { rows: sortedRows(base), anchor: st.anchor };
+    }
+    if (ctrl) {
+      if (rows.has(i)) rows.delete(i); else rows.add(i);
+      return { rows: sortedRows(rows), anchor: i };
+    }
+    return { rows: rows.size === 1 && rows.has(i) ? [] : [i], anchor: i };
+  }
+  // Trascinamento dal punto di partenza (ancora) alla riga sotto il mouse, sopra le righe già selezionate all'inizio del gesto (`base`: vuota senza Ctrl).
+  function pickDrag(base, anchor, i, max = Infinity) {
+    const rows = new Set(base);
+    rangeRows(anchor, i, max).forEach((r) => rows.add(r));
+    return sortedRows(rows);
+  }
+  // Una nota delle statistiche si riconosce da battito e altezze (non dalla posizione in tabella, che cambia a ogni calcolo).
+  const pickKey = (n) => `${+n.beat.toFixed(4)}|${n.midis.join('+')}`;
+  const pickKeepKeys = (keys, notes) => notes.map((n, i) => (keys.includes(pickKey(n)) ? i : -1)).filter((i) => i >= 0);
+
   return {
-    api: { scoreKey, splitScoreKey, seriesByHands, seriesAllHands, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, bestRun, DELETED_MAX, RUN_MAX, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, WEEK_GOAL_LIMITS, dayKey, seriesFor, starCounts, chartSpans, CHART_MAX_DAYS, CHART_MAX_WEEKS, chartFloor, streak, weekStart, weekGoal, runDigest, noteStatsAcc, weakSpots, RECENT_RUNS, barMapAcc },
+    api: { pickRows, pickDrag, pickKey, pickKeepKeys, scoreKey, splitScoreKey, seriesByHands, seriesAllHands, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, bestRun, DELETED_MAX, RUN_MAX, DISCARD_WHY, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, WEEK_GOAL_LIMITS, dayKey, seriesFor, starCounts, chartSpans, CHART_MAX_DAYS, CHART_MAX_WEEKS, chartFloor, streak, weekStart, weekGoal, runDigest, noteStatsAcc, weakSpots, RECENT_RUNS, barMapAcc },
     shared: { isInt },
   };
 });
