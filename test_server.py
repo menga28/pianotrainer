@@ -159,6 +159,18 @@ class ServerTest(Base):
         self.assertIn(b'Pianotrainer', body)
         self.assertEqual(self.req('GET', '/trainer.js')[0], 200)
 
+    def test_ogni_file_della_pagina_e_servito(self):
+        # stile e script citati da index.html (style.css, js/, trainer/, vendor/) devono esistere e arrivare con 200: una divisione in file sbagliata non deve passare inosservata
+        import re
+        html = self.req('GET', '/index.html')[1].decode('utf-8')
+        refs = re.findall(r'<script src="([^"]+)"', html) + re.findall(r'<link rel="stylesheet" href="([^"]+)"', html)
+        self.assertGreater(len(refs), 40)
+        for ref in refs:
+            st, body, h = self.req('GET', '/' + ref)
+            self.assertEqual(st, 200, ref)
+            self.assertGreater(len(body), 0, ref)
+        self.assertIn('text/css', self.req('GET', '/style.css')[2].get('Content-Type', ''))
+
     def test_file_statici_si_riconvalidano_a_ogni_ricarico(self):
         for path in ['/index.html', '/trainer.js']:
             self.assertEqual(self.req('GET', path)[2].get('Cache-Control'), 'no-cache', path)

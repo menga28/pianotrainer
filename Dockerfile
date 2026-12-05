@@ -4,7 +4,9 @@ ENV PYTHONUNBUFFERED=1
 WORKDIR /app
 
 # Solo ciò che serve a servire la pagina: niente test, docs, .git, data.
-COPY server.py trainer.js index.html ./
+COPY server.py trainer.js index.html style.css ./
+COPY trainer ./trainer
+COPY js ./js
 COPY vendor ./vendor
 COPY spartiti ./spartiti
 

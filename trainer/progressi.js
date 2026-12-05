@@ -1,0 +1,399 @@
+// Progressi (record, storico), dettaglio delle prove, statistiche per nota e per battuta, grafico, serie e obiettivo.
+// Parte di trainer.js (logica pura, nessun accesso a DOM, MIDI o audio): legge i nomi delle parti da cui dipende e ne espone altri in `api` (pubblici, tutti in T) e `shared` (solo per le altre parti).
+(function (factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./sessioni.js'));
+  else { const P = (window.TrainerParts = window.TrainerParts || {}); P['progressi'] = factory(P['sessioni']); }
+})(function (sessioni) {
+  'use strict';
+
+  const { HANDS } = { ...sessioni.api, ...sessioni.shared };
+
+  // Progressi: { version, records:{ "<modalità>|<spartito>": { percent, stars, bpm, at } }, history: [{ score, mode, percent, stars, bpm, at }], deleted: [id di prova] }.
+  // Il record è la prova con la percentuale più alta per spartito e modalità (a parità, la più vecchia); lo storico tiene le ultime HISTORY_MAX prove. Le funzioni non modificano i dati che ricevono.
+  // deleted = «lapidi» delle prove cancellate (runId): l'unione dei progressi di due macchine è per somma, quindi senza lapide una prova tolta su una macchina tornerebbe dall'altra.
+  //TODO: le lapidi più vecchie di DELETED_MAX cancellazioni si perdono: una macchina ferma da molto, con la prova ancora nello storico, potrebbe riportarla indietro
+  const HISTORY_MAX = 1000, DELETED_MAX = 5000;
+  const emptyProgress = () => ({ version: 1, records: {}, history: [], deleted: [] });
+  const recordKey = (name, mode) => `${mode}|${name}`;
+  // Lo «spartito» di record, storico e grafico: per le prove con una sola mano il nome è composto («Dinah · mano destra»), così non serve cambiare il formato dei progressi né del server; «entrambe» è il nome semplice, come le prove di prima.
+  const HANDS_SUFFIX = { right: ' · mano destra', left: ' · mano sinistra' };
+  function scoreKey(name, hands = 'both') {
+    if (!HANDS.includes(hands)) throw new Error('mano da suonare sconosciuta: ' + hands);
+    return name + (HANDS_SUFFIX[hands] || '');
+  }
+  function splitScoreKey(key) {
+    for (const h of ['right', 'left']) if (key.endsWith(HANDS_SUFFIX[h])) return { name: key.slice(0, -HANDS_SUFFIX[h].length), hands: h };
+    return { name: key, hands: 'both' };
+  }
+
+  const okMode = (m) => m === 'wait' || m === 'timed';
+  const okPercent = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100;
+  const okStars = (v) => Number.isInteger(v) && v >= 0 && v <= 3;
+  const okAt = (v) => typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v));
+  const cleanBpm = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 20 && v <= 300 ? v : null);
+  const cleanRecord = (r) => (r && typeof r === 'object' && okPercent(r.percent) && okStars(r.stars) && okAt(r.at) ? { percent: r.percent, stars: r.stars, bpm: cleanBpm(r.bpm), at: r.at } : null);
+  const cleanRun = (h) => (h && typeof h === 'object' && typeof h.score === 'string' && h.score && h.score.length <= 200 && okMode(h.mode) && cleanRecord(h) ? { score: h.score, mode: h.mode, ...cleanRecord(h) } : null);
+
+  // Dettaglio di ogni prova (archivio a parte dai progressi: IndexedDB nel browser, tabella runs del DB SQLite sul server): come è andata ogni nota, ogni tasto premuto/rilasciato, le impostazioni e le righe del registro.
+  // { score, mode, percent, stars, bpm, at, fromBeat, beatsPerBar, settings, notes: [{ i, beat, midis, status, offsetMs, wrong }], events: [{ t, kind, midi, src, type, index?, offsetMs? }], log: [riga] }
+  // t degli eventi in ms: a tempo dal «Via!» (negativo durante la conta), in «aspetta» dalla partenza. Le note non valide invalidano tutta la prova; eventi, impostazioni e righe di registro rotti si scartano uno a uno.
+  const RUN_MAX = { notes: 500, events: 2000, log: 300, line: 200 };
+  const NOTE_STATUS = ['ok', 'early', 'late', 'short', 'missed', 'pending'];
+  const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+  const isNum = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+  const okMidi = (v) => isInt(v, 0, 127);
+  function cleanNote(n) {
+    if (!n || typeof n !== 'object' || !isInt(n.i, 0, 9999) || !isNum(n.beat, 0, 100000) || !NOTE_STATUS.includes(n.status)) return null;
+    if (!Array.isArray(n.midis) || !n.midis.length || n.midis.length > 12 || !n.midis.every(okMidi)) return null;
+    if (n.offsetMs !== null && !isNum(n.offsetMs, -1e6, 1e6)) return null;
+    return { i: n.i, beat: n.beat, midis: n.midis.slice(), status: n.status, offsetMs: n.offsetMs, wrong: Array.isArray(n.wrong) ? n.wrong.filter(okMidi).slice(0, 200) : [] };
+  }
+  function cleanEvent(e) {
+    if (!e || typeof e !== 'object' || !isNum(e.t, -1e7, 1e7) || (e.kind !== 'on' && e.kind !== 'off') || !okMidi(e.midi)) return null;
+    if ((e.src !== 'MIDI' && e.src !== 'Tastiera') || typeof e.type !== 'string' || !e.type || e.type.length > 24) return null;
+    const out = { t: e.t, kind: e.kind, midi: e.midi, src: e.src, type: e.type };
+    if (isInt(e.index, 0, 9999)) out.index = e.index;
+    if (isNum(e.offsetMs, -1e6, 1e6)) out.offsetMs = e.offsetMs;
+    return out;
+  }
+  function cleanSettings(s) {
+    const out = {};
+    if (!s || typeof s !== 'object') return out;
+    if (isNum(s.tolMs, 0, 5000)) out.tolMs = s.tolMs;
+    if (isNum(s.calibMs, -2000, 2000)) out.calibMs = s.calibMs;
+    if (isNum(s.outLatMs, 0, 5000)) out.outLatMs = s.outLatMs;
+    if (isInt(s.countBeats, 1, 8)) out.countBeats = s.countBeats;
+    if (typeof s.metro === 'boolean') out.metro = s.metro;
+    if (typeof s.sound === 'boolean') out.sound = s.sound;
+    return out;
+  }
+  function cleanRunDetail(l) {
+    const run = cleanRun(l);
+    if (!run || !isNum(l.fromBeat, 0, 100000) || !isInt(l.beatsPerBar, 1, 16)) return null;
+    if (!Array.isArray(l.notes) || !l.notes.length || l.notes.length > RUN_MAX.notes) return null;
+    const notes = l.notes.map(cleanNote);
+    if (notes.includes(null)) return null;
+    const events = (Array.isArray(l.events) ? l.events : []).map(cleanEvent).filter(Boolean).slice(0, RUN_MAX.events);
+    const log = (Array.isArray(l.log) ? l.log : []).filter((x) => typeof x === 'string').map((x) => x.slice(0, RUN_MAX.line)).slice(-RUN_MAX.log);
+    const out = { ...run, fromBeat: l.fromBeat, beatsPerBar: l.beatsPerBar, settings: cleanSettings(l.settings), notes, events, log };
+    if (l.hands === 'right' || l.hands === 'left') out.hands = l.hands; // assente = entrambe (anche le prove salvate prima di questa scelta)
+    return out;
+  }
+
+  // Identificativo di una prova: millisecondi della data, modalità e un hash (FNV-1a) del nome dello spartito. Con la stessa lunghezza si ordina per data anche come testo; è la chiave della prova nell'archivio del browser e nel DB del server.
+  const RUN_ID_RE = /^\d{10,14}-(wait|timed)-[0-9a-f]{8}$/;
+  const isRunId = (v) => typeof v === 'string' && RUN_ID_RE.test(v);
+  function runId(run) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < run.score.length; i++) h = Math.imul(h ^ run.score.charCodeAt(i), 0x01000193) >>> 0;
+    return `${Date.parse(run.at)}-${run.mode}-${h.toString(16).padStart(8, '0')}`;
+  }
+
+  // Riepilogo di una prova per l'elenco e le statistiche, senza tasti, registro e impostazioni (che pesano molto di più): la prova validata e il suo id. null se la prova non è valida.
+  function runDigest(run) {
+    const l = cleanRunDetail(run);
+    if (!l) return null;
+    const d = { id: runId(l), score: l.score, mode: l.mode, percent: l.percent, stars: l.stars, bpm: l.bpm, at: l.at, fromBeat: l.fromBeat, beatsPerBar: l.beatsPerBar, notes: l.notes };
+    if (l.hands) d.hands = l.hands;
+    return d;
+  }
+
+  // Le note giocate di una sessione, per salvarle in progress.last (le saltate, prima di fromBeat, non ci sono; i = indice vero del bersaglio).
+  function runNotes(session) {
+    const out = [];
+    session.results.forEach((r, i) => {
+      if (r.status === 'skipped') return;
+      const t = session.targets[i];
+      out.push({ i, beat: t.beat, midis: t.midis.slice(), status: r.status, offsetMs: r.offsetMs === null ? null : Math.round(r.offsetMs * 10) / 10, wrong: r.wrong.slice() });
+    });
+    return out;
+  }
+
+  const histKey = (h) => `${h.at}|${h.mode}|${h.score}`;
+
+  // Tiene solo ciò che è valido (voci rotte scartate una a una), qualunque cosa arrivi: dal server, dalla memoria locale o da un file modificato a mano.
+  function sanitizeProgress(raw) {
+    const out = emptyProgress();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.version !== 1) return out;
+    if (raw.records && typeof raw.records === 'object' && !Array.isArray(raw.records)) {
+      for (const k of Object.keys(raw.records).sort()) {
+        const m = /^(wait|timed)\|(.+)$/.exec(k), r = cleanRecord(raw.records[k]);
+        if (m && k.length <= 250 && r) out.records[k] = r;
+      }
+    }
+    if (Array.isArray(raw.history)) out.history = raw.history.map(cleanRun).filter(Boolean).slice(-HISTORY_MAX);
+    if (Array.isArray(raw.deleted)) out.deleted = [...new Set(raw.deleted.filter(isRunId))].sort().slice(-DELETED_MAX);
+    return out;
+  }
+
+  // Tra due record dello stesso spartito e modalità: la percentuale più alta; a parità la più vecchia (e, se identica anche quella, l'ordine del testo), così l'unione non dipende dall'ordine.
+  function betterRecord(a, b) {
+    if (a.percent !== b.percent) return a.percent > b.percent ? a : b;
+    if (a.at !== b.at) return a.at < b.at ? a : b;
+    return JSON.stringify(a) <= JSON.stringify(b) ? a : b;
+  }
+
+  // Unione per somma di record, storico e lapidi; poi le prove con la lapide escono dallo storico e un record che veniva da una di esse si ricalcola dallo storico rimasto (nessuno storico = nessun record).
+  function mergeProgress(a, b) {
+    const A = sanitizeProgress(a), B = sanitizeProgress(b), out = emptyProgress();
+    out.deleted = [...new Set([...A.deleted, ...B.deleted])].sort().slice(-DELETED_MAX);
+    const gone = new Set(out.deleted);
+    for (const k of [...new Set([...Object.keys(A.records), ...Object.keys(B.records)])].sort()) {
+      out.records[k] = A.records[k] && B.records[k] ? betterRecord(A.records[k], B.records[k]) : A.records[k] || B.records[k];
+    }
+    const seen = new Map();
+    for (const h of [...A.history, ...B.history]) if (!gone.has(runId(h)) && !seen.has(histKey(h))) seen.set(histKey(h), h);
+    out.history = [...seen.values()].sort((x, y) => (histKey(x) < histKey(y) ? -1 : 1)).slice(-HISTORY_MAX);
+    for (const k of Object.keys(out.records)) {
+      const [, mode, score] = /^(wait|timed)\|(.+)$/.exec(k);
+      if (!gone.has(runId({ score, mode, at: out.records[k].at }))) continue;
+      const left = out.history.filter((h) => h.mode === mode && h.score === score).map(cleanRecord);
+      if (left.length) out.records[k] = left.reduce(betterRecord); else delete out.records[k];
+    }
+    return out;
+  }
+
+  // Toglie una prova (id = runId) da storico e record e ne lascia la lapide. Un id mai visto lascia solo la lapide (es. prova parziale, che non entra nei progressi).
+  function removeRun(progress, id) {
+    if (!isRunId(id)) throw new Error('id prova non valido: ' + id);
+    return mergeProgress(progress, { version: 1, deleted: [id] });
+  }
+
+  const sameProgress = (a, b) => JSON.stringify(mergeProgress(a, emptyProgress())) === JSON.stringify(mergeProgress(b, emptyProgress()));
+
+  // Registra una prova: { score, mode, percent, stars, bpm, at }. kind: 'first' (primo risultato), 'record' (migliora il precedente), 'none'; previous = record prima di questa prova.
+  function addRun(progress, run) {
+    const p = sanitizeProgress(progress), key = recordKey(run.score, run.mode);
+    const rec = cleanRecord(run), h = cleanRun(run);
+    if (!rec || !h) throw new Error('Prova non valida: ' + JSON.stringify(run));
+    const previous = p.records[key] || null;
+    const kind = !previous ? 'first' : rec.percent > previous.percent ? 'record' : 'none';
+    const next = { version: 1, records: { ...p.records }, history: [...p.history, h].slice(-HISTORY_MAX), deleted: p.deleted };
+    if (kind !== 'none') next.records[key] = rec;
+    return { progress: next, kind, previous };
+  }
+
+  // Statistiche per nota dal dettaglio di tutte le prove (runs = prove già validate da cleanRunDetail, in qualunque ordine) di uno spartito e, se dato, di una modalità.
+  // Una nota è «sbagliata» in una prova se non è 'ok' o se hai premuto note sbagliate prima di quella giusta. Una nota è identificata da battito e altezze, non dall'indice.
+  // Per nota: prove, errori, tasso, tipi, scarto medio, note suonate al suo posto (confusions) e andamento (ultime RECENT_RUNS prove contro le precedenti, con almeno TREND_MIN per parte, ±TREND_DELTA).
+  // Totali: kinds (missed, late, early, short, wrong = tasti sbagliati), common = il tipo più frequente (a pari merito l'ordine di ERROR_KINDS), pairs = scambi nota attesa → suonata (solo note singole), bars = battute dalla più sbagliata.
+  const ERROR_KINDS = ['missed', 'late', 'early', 'short', 'wrong'];
+  const RECENT_RUNS = 5, TREND_MIN = 3, TREND_DELTA = 0.2;
+  // Lo stesso calcolo una prova alla volta: add(prova) in ordine di data (dalla più vecchia), result() quando si vuole (anche tra un add e l'altro). Non tiene le prove: per nota solo contatori e le ultime RECENT_RUNS prove,
+  // così con migliaia di prove la memoria resta quella delle note. Le prove di altri spartiti o modalità e quelle senza note sono ignorate.
+  // Mappa battuta × giorno: per ogni giorno e battuta, % di note giuste (ok e nessun tasto sbagliato) su tutte le prove di quel giorno che l'hanno suonata, accumulata una prova alla volta (come noteStatsAcc).
+  // Le note non suonate (pending) non contano; un giro su poche battute riempie solo quelle. result(last): i `last` giorni più recenti (tutti se omesso), in ordine di data; cells in ordine di battuta.
+  function barMapAcc(score, mode) {
+    const days = new Map();
+    let bars = 0;
+    function add(run) {
+      if (!run || run.score !== score || (mode && run.mode !== mode) || !Array.isArray(run.notes)) return;
+      const day = dayKey(run.at);
+      const cells = days.get(day) || days.set(day, new Map()).get(day);
+      for (const n of run.notes) {
+        if (n.status === 'pending') continue;
+        const bar = Math.floor(n.beat / run.beatsPerBar) + 1;
+        const c = cells.get(bar) || cells.set(bar, { ok: 0, n: 0 }).get(bar);
+        c.n++; c.ok += n.status === 'ok' && !n.wrong.length ? 1 : 0;
+        bars = Math.max(bars, bar);
+      }
+    }
+    function result(last) {
+      let keys = [...days.keys()].sort();
+      if (last > 0) keys = keys.slice(-last);
+      return { bars, days: keys.map((day) => ({ day, cells: [...days.get(day)].sort((x, y) => x[0] - y[0]).map(([bar, c]) => ({ bar, pct: Math.round((100 * c.ok) / c.n), n: c.n })) })) };
+    }
+    return { add, result };
+  }
+
+  function noteStatsAcc(score, mode) {
+    let nRuns = 0;
+    const kinds = { missed: 0, late: 0, early: 0, short: 0, wrong: 0 };
+    const byKey = new Map(), pairs = new Map(), bars = new Map();
+    function add(run) {
+      if (!run || run.score !== score || (mode && run.mode !== mode) || !Array.isArray(run.notes)) return;
+      nRuns++;
+      for (const n of run.notes) {
+        if (n.status === 'pending') continue;
+        const key = `${n.beat}|${n.midis.join('+')}`;
+        let a = byKey.get(key);
+        if (!a) byKey.set(key, a = { key, beat: n.beat, midis: n.midis.slice(), runs: 0, errors: 0, counts: { ok: 0, early: 0, late: 0, short: 0, missed: 0 }, wrong: 0, offSum: 0, offN: 0, conf: new Map(), recent: [], beforeSum: 0, beforeN: 0 });
+        const bad = n.status !== 'ok' || n.wrong.length > 0;
+        a.runs++; a.errors += bad ? 1 : 0; a.counts[n.status]++; a.wrong += n.wrong.length;
+        a.recent.push(bad ? 1 : 0);
+        if (a.recent.length > RECENT_RUNS) { a.beforeSum += a.recent.shift(); a.beforeN++; }
+        if (n.offsetMs !== null) { a.offSum += n.offsetMs; a.offN++; }
+        if (n.status !== 'ok') kinds[n.status]++;
+        kinds.wrong += n.wrong.length;
+        for (const w of n.wrong) {
+          a.conf.set(w, (a.conf.get(w) || 0) + 1);
+          if (n.midis.length === 1) { const pk = `${n.midis[0]}>${w}`; pairs.set(pk, (pairs.get(pk) || 0) + 1); }
+        }
+        const bar = Math.floor(n.beat / run.beatsPerBar) + 1;
+        const b = bars.get(bar) || { bar, attempts: 0, errors: 0 };
+        b.attempts++; b.errors += bad ? 1 : 0;
+        bars.set(bar, b);
+      }
+    }
+    function result() {
+      const mean = (xs) => xs.reduce((x, y) => x + y, 0) / xs.length;
+      const notes = [...byKey.values()].map((a) => {
+        let trend = null;
+        if (a.recent.length >= TREND_MIN && a.beforeN >= TREND_MIN) {
+          const d = mean(a.recent) - a.beforeSum / a.beforeN;
+          trend = d <= -TREND_DELTA ? 'better' : d >= TREND_DELTA ? 'worse' : 'same';
+        }
+        return {
+          key: a.key, beat: a.beat, midis: a.midis.slice(), runs: a.runs, errors: a.errors, rate: a.errors / a.runs, counts: { ...a.counts }, wrong: a.wrong,
+          recentRuns: a.recent.length, recentRate: a.recent.length ? mean(a.recent) : 0,
+          meanOffsetMs: a.offN ? a.offSum / a.offN : null,
+          confusions: [...a.conf].map(([midi, count]) => ({ midi, count })).sort((x, y) => y.count - x.count || x.midi - y.midi), trend,
+        };
+      }).sort((x, y) => y.rate - x.rate || y.errors - x.errors || x.beat - y.beat);
+      const top = ERROR_KINDS.reduce((best, k) => (kinds[k] > (best ? kinds[best] : 0) ? k : best), null);
+      return {
+        runs: nRuns, notes, kinds: { ...kinds }, common: top,
+        pairs: [...pairs].map(([k, count]) => { const [e, p] = k.split('>').map(Number); return { expected: e, played: p, count }; }).sort((x, y) => y.count - x.count || x.expected - y.expected || x.played - y.played),
+        bars: [...bars.values()].map((b) => ({ ...b, rate: b.errors / b.attempts })).sort((x, y) => y.rate - x.rate || x.bar - y.bar),
+      };
+    }
+    return { add, result };
+  }
+
+  // Punti deboli da segnare sullo spartito, da un risultato di noteStats/noteStatsAcc: note con almeno `minRuns` prove recenti (la finestra è di RECENT_RUNS prove) e tasso di errore recente >= `minRate`,
+  // dalla peggiore (a pari tasso più errori totali, poi il battito), al massimo `max`. kind = errore dominante (late, early, short, missed oppure wrong = tasti sbagliati; a pari merito l'ordine di ERROR_KINDS);
+  // swap = nota suonata più spesso al posto di questa (solo se kind è wrong). rate e runs sono quelli recenti; il tipo è calcolato su tutte le prove, non solo sulle recenti.
+  function weakSpots(stats, { max = 6, minRuns = 3, minRate = 0.4 } = {}) {
+    const kindOf = (n) => {
+      const c = { missed: n.counts.missed, late: n.counts.late, early: n.counts.early, short: n.counts.short, wrong: n.wrong };
+      return ERROR_KINDS.reduce((best, k) => (c[k] > c[best] ? k : best), ERROR_KINDS[0]);
+    };
+    return (stats.notes || []).filter((n) => n.recentRuns >= minRuns && n.recentRate >= minRate)
+      .sort((x, y) => y.recentRate - x.recentRate || y.errors - x.errors || x.beat - y.beat)
+      .slice(0, max)
+      .map((n) => {
+        const kind = kindOf(n), o = { key: n.key, beat: n.beat, midis: n.midis.slice(), rate: n.recentRate, runs: n.recentRuns, kind };
+        if (kind === 'wrong' && n.confusions.length) o.swap = n.confusions[0].midi;
+        return o;
+      });
+  }
+
+  function noteStats(runs, score, mode) {
+    const acc = noteStatsAcc(score, mode);
+    runs.filter((r) => r && r.score === score && (!mode || r.mode === mode) && Array.isArray(r.notes)).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).forEach(acc.add);
+    return acc.result();
+  }
+
+  // Massimo di stelle di uno spartito tra le modalità; null se non l'hai mai provato.
+  function bestStars(progress, name) {
+    const rs = ['wait', 'timed'].map((m) => progress.records[recordKey(name, m)]).filter(Boolean);
+    return rs.length ? Math.max(...rs.map((r) => r.stars)) : null;
+  }
+
+  // Statistiche dallo storico (history di progress). I giorni e la settimana sono in ora locale (le date dello storico sono ISO in UTC); le prove con data futura non contano.
+  const WEEK_GOAL = { minPercent: 85, runs: 5 };
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const dayKey = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
+
+  // Le prove di uno spartito in ordine di data (ultime `last`, di default tutte), per il grafico.
+  function seriesFor(history, score, last = Infinity) {
+    return history.filter((h) => h.score === score).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).slice(-last);
+  }
+
+  // La prova migliore dello storico per { score (nome composto con la mano), mode, bpm }: a tempo conta solo lo stesso BPM, in «Aspetta» il BPM non c'entra. A parità vince la più vecchia (come il record).
+  // Ritorna { percent, stars, bpm, at, runs (quante prove corrispondono) } o null. Lo storico tiene solo prove intere e le ultime HISTORY_MAX.
+  function bestRun(progress, { score, mode, bpm }) {
+    let best = null, runs = 0;
+    for (const h of sanitizeProgress(progress).history) {
+      if (h.score !== score || h.mode !== mode || (mode === 'timed' && h.bpm !== bpm)) continue;
+      runs++;
+      if (!best || h.percent > best.percent || (h.percent === best.percent && h.at < best.at)) best = h;
+    }
+    return best ? { percent: best.percent, stars: best.stars, bpm: best.bpm, at: best.at, runs } : null;
+  }
+
+  // Le prove di uno spartito divise per mano ({ both, right, left }, ognuna in ordine di data, ultime `last` per mano), per il grafico.
+  function seriesByHands(history, name, last = Infinity) {
+    const out = { both: [], right: [], left: [] };
+    for (const h of HANDS) out[h] = seriesFor(history, scoreKey(name, h), last);
+    return out;
+  }
+
+  // Come seriesByHands ma in una sola serie per data (le ultime `last` in tutto): ogni prova dice la sua mano col nome (splitScoreKey).
+  function seriesAllHands(history, name, last = Infinity) {
+    const keys = new Set(HANDS.map((h) => scoreKey(name, h)));
+    return history.filter((h) => keys.has(h.score)).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).slice(-last);
+  }
+
+  // Quante prove della serie hanno 1, 2, 3 stelle ([n1, n2, n3]); le prove senza stelle e i valori non validi non contano.
+  function starCounts(series) {
+    const c = [0, 0, 0];
+    series.forEach((r) => { if (r.stars === 1 || r.stars === 2 || r.stars === 3) c[r.stars - 1]++; });
+    return c;
+  }
+
+  // Tratti del grafico: la serie (già in ordine di data) divisa per giorno, settimana (da lunedì) o mese, in ora locale. L'unità è la più fine che dà al massimo
+  // CHART_MAX_DAYS giorni, altrimenti CHART_MAX_WEEKS settimane, altrimenti mesi. Ogni tratto: { key, from, to (indici inclusi), at (data della prima prova) }.
+  const CHART_MAX_DAYS = 7, CHART_MAX_WEEKS = 8;
+  function chartSpans(series) {
+    const keyOf = {
+      day: (iso) => dayKey(iso),
+      week: (iso) => dayKey(weekStart(new Date(iso)).toISOString()),
+      month: (iso) => dayKey(iso).slice(0, 7),
+    };
+    const split = (unit) => {
+      const spans = [];
+      series.forEach((r, i) => {
+        const key = keyOf[unit](r.at), last = spans[spans.length - 1];
+        if (last && last.key === key) last.to = i; else spans.push({ key, from: i, to: i, at: r.at });
+      });
+      return spans;
+    };
+    const days = split('day');
+    if (days.length <= CHART_MAX_DAYS) return { unit: 'day', spans: days };
+    const weeks = split('week');
+    if (weeks.length <= CHART_MAX_WEEKS) return { unit: 'week', spans: weeks };
+    return { unit: 'month', spans: split('month') };
+  }
+
+  // Minimo dell'asse del grafico (percentuali): sotto il valore più basso, a multipli di 10 con almeno 5 punti di margine; altezza minima 20 punti, mai sotto 0. Senza valori: 0.
+  function chartFloor(percents) {
+    if (!percents.length) return 0;
+    return Math.max(0, Math.min(80, Math.floor((Math.min(...percents) - 5) / 10) * 10));
+  }
+
+  // Giorni consecutivi con almeno una prova, fino a oggi; se oggi non hai ancora suonato la serie resta viva fino a ieri.
+  function streak(history, now) {
+    const days = new Set(history.filter((h) => Date.parse(h.at) <= now.getTime()).map((h) => dayKey(h.at)));
+    const cur = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    if (!days.has(dayKey(cur))) cur.setDate(cur.getDate() - 1);
+    let n = 0;
+    while (days.has(dayKey(cur))) { n++; cur.setDate(cur.getDate() - 1); }
+    return n;
+  }
+
+  // Lunedì 00:00 (ora locale) della settimana di `now`.
+  function weekStart(now) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return d;
+  }
+
+  // Limiti [min, max] dell'obiettivo scelto dall'utente (interi): le impostazioni e weekGoal li usano allo stesso modo.
+  const WEEK_GOAL_LIMITS = { runs: [1, 100], minPercent: [50, 100] };
+  const goalValue = (v, key) => (Number.isInteger(v) && v >= WEEK_GOAL_LIMITS[key][0] && v <= WEEK_GOAL_LIMITS[key][1] ? v : WEEK_GOAL[key]);
+  // Obiettivo della settimana: goal.runs prove con almeno goal.minPercent % (default WEEK_GOAL; un campo mancante o non valido torna al default).
+  // runs = tutte le prove della settimana, good = quelle sopra soglia.
+  function weekGoal(history, now, goal) {
+    const g = goal && typeof goal === 'object' ? goal : {}, target = goalValue(g.runs, 'runs'), minPercent = goalValue(g.minPercent, 'minPercent');
+    const from = weekStart(now).getTime(), to = now.getTime();
+    const mine = history.filter((h) => { const t = Date.parse(h.at); return t >= from && t <= to; });
+    const good = mine.filter((h) => h.percent >= minPercent).length;
+    return { runs: mine.length, good, target, minPercent, done: good >= target };
+  }
+
+  return {
+    api: { scoreKey, splitScoreKey, seriesByHands, seriesAllHands, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, bestRun, DELETED_MAX, RUN_MAX, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, WEEK_GOAL_LIMITS, dayKey, seriesFor, starCounts, chartSpans, CHART_MAX_DAYS, CHART_MAX_WEEKS, chartFloor, streak, weekStart, weekGoal, runDigest, noteStatsAcc, weakSpots, RECENT_RUNS, barMapAcc },
+    shared: { isInt },
+  };
+});
