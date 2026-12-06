@@ -34,6 +34,14 @@ const T = require('../trainer.js');
   // partenza suonando la prima nota: interruttore (booleano)
   [true, false].forEach((v) => assert.strictEqual(T.sanitizeSettings(JSON.stringify({ autoStart: v })).autoStart, v, 'autoStart ' + v));
   ['sì', 1, null].forEach((v) => assert.ok(!('autoStart' in T.sanitizeSettings(JSON.stringify({ autoStart: v }))), 'autoStart non valido ' + v));
+  // «Leggi le note»: chiave, estensione, quante note, diesis/bemolli e lettura adattiva
+  ['treble', 'bass', 'both'].forEach((v) => assert.strictEqual(T.sanitizeSettings(JSON.stringify({ readClef: v })).readClef, v, 'readClef ' + v));
+  ['alto', 1, null].forEach((v) => assert.ok(!('readClef' in T.sanitizeSettings(JSON.stringify({ readClef: v }))), 'readClef non valida ' + v));
+  ['staff', 'wide'].forEach((v) => assert.strictEqual(T.sanitizeSettings(JSON.stringify({ readRange: v })).readRange, v, 'readRange ' + v));
+  assert.ok(!('readRange' in T.sanitizeSettings(JSON.stringify({ readRange: 'x' }))));
+  [8, 16, 24, 32].forEach((v) => assert.strictEqual(T.sanitizeSettings(JSON.stringify({ readCount: v })).readCount, v, 'readCount ' + v));
+  [0, 7, 33, 16.5, '16', null].forEach((v) => assert.ok(!('readCount' in T.sanitizeSettings(JSON.stringify({ readCount: v }))), 'readCount non valido ' + v));
+  ['readAcc', 'readAdapt'].forEach((k) => { [true, false].forEach((v) => assert.strictEqual(T.sanitizeSettings(JSON.stringify({ [k]: v }))[k], v, k + ' ' + v)); assert.ok(!(k in T.sanitizeSettings(JSON.stringify({ [k]: 'sì' }))), k + ' non valido'); });
   // riavvio automatico: interruttore e percentuale da raggiungere (intero 1-100)
   assert.strictEqual(T.sanitizeSettings(JSON.stringify({ autoRestart: true })).autoRestart, true);
   assert.ok(!('autoRestart' in T.sanitizeSettings(JSON.stringify({ autoRestart: 'sì' }))));

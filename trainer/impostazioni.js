@@ -65,6 +65,10 @@
     if (isInt(o.loopGap, 0, 4)) out.loopGap = o.loopGap;
     if (isInt(o.autoPct, 1, 100)) out.autoPct = o.autoPct;
     ['loop', 'info', 'weak', 'autoRestart', 'autoStart'].forEach((k) => { if (typeof o[k] === 'boolean') out[k] = o[k]; });
+    if (['treble', 'bass', 'both'].includes(o.readClef)) out.readClef = o.readClef;
+    if (['staff', 'wide'].includes(o.readRange)) out.readRange = o.readRange;
+    if ([8, 16, 24, 32].includes(o.readCount)) out.readCount = o.readCount;
+    ['readAcc', 'readAdapt'].forEach((k) => { if (typeof o[k] === 'boolean') out[k] = o[k]; });
     if (isInt(o.metroBpm, METRO.bpmMin, METRO.bpmMax)) out.metroBpm = o.metroBpm;
     if (isInt(o.metroBeats, METRO.beatsMin, METRO.beatsMax)) out.metroBeats = o.metroBeats;
     if (isInt(o.goalRuns, ...WEEK_GOAL_LIMITS.runs)) out.goalRuns = o.goalRuns;

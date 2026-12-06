@@ -1,8 +1,9 @@
 // ---------- Interfaccia
 function showTab(name) {
   if (name === tab) return;
-  if (name !== 'pratica') reviewExit();
-  if (name !== 'pratica' && running) { stop(); renderScore(); setStatus('Fermato. ' + idleStatus()); }
+  reviewExit(); readingStop(); rhythmStop(); quizStop();
+  if (running) { stop(); renderScore(); setStatus('Fermato. ' + idleStatus()); }
+  if (name !== 'ripasso') stageTo('pratica');
   tab = name;
   ['pratica', 'teoria', 'ripasso', 'calendario', 'guida'].forEach((n) => {
     $('tab-' + n).hidden = n !== name;

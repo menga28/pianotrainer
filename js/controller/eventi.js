@@ -106,7 +106,7 @@ addEventListener('pointerdown', () => ensureAudio(), { once: true });
 addEventListener('keydown', () => ensureAudio(), { once: true });
 // Se la prova è stata bloccata perché l'audio non aveva ancora avuto un gesto, il primo clic/tasto la fa ripartire (R e il pulsante Inizia hanno già il loro avvio).
 function resumeBlocked(e) {
-  if (!blockedStart || tab !== 'pratica' || (e.type === 'keydown' && (e.key === 'r' || e.key === 'R' || e.key === 'Escape')) || e.target.closest?.('#go, #stop, #listen, #importbtn, #importdlg, #importpanel')) return;
+  if (!blockedStart || !onStage() || (e.type === 'keydown' && (e.key === 'r' || e.key === 'R' || e.key === 'Escape')) || e.target.closest?.('#go, #stop, #listen, #importbtn, #importdlg, #importpanel')) return;
   ensureAudio();
   (blockedStart === 'listen' ? listen : start)();
 }
@@ -116,7 +116,7 @@ $('stop').onclick = $('hudstop').onclick = () => { reviewExit(); stop(); renderS
 $('go').onclick = start;
 $('listen').onclick = listen;
 addEventListener('keydown', (e) => {
-  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || tab !== 'pratica' || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !onStage() || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
   if (e.key === 'r' || e.key === 'R') start();
   else if (e.key === 'Escape' && running && $('importpanel').hidden) $('stop').click();
 });

@@ -13,9 +13,11 @@ function saveSettings() {
   sections().forEach((d) => { open[sectionName(d)] = d.open; });
   const data = { exercise: SPARTITI[Number($('exercise').value)].name, mode: $('mode').value, bpm: Number($('bpm').value), tol: Number($('tol').value), hold: Number($('hold').value), calib: Number($('calib').value), count: Number($('countn').value), plays: $('plays').value, siteVol: Number($('sitevol').value), hands: $('hands').value,
     metro: $('metro').checked, sound: $('sound').checked, guide: $('guide').checked, keys: Number($('keys').value), tab, topic, open,
-    loop: $('loop').checked, loopGap: Math.floor(Number($('loopgap').value)), info: infoOn(), weak: weakOn(), goalRuns: Number($('goalruns').value), goalPercent: Number($('goalpct').value), autoRestart: $('autorestart').checked, autoStart: $('autostart').checked, autoPct: Number($('autopct').value), metroBpm: mfBpm(), metroBeats: mfBeats() };
+    loop: $('loop').checked, loopGap: Math.floor(Number($('loopgap').value)), info: infoOn(), weak: weakOn(), goalRuns: Number($('goalruns').value), goalPercent: Number($('goalpct').value), autoRestart: $('autorestart').checked, autoStart: $('autostart').checked, autoPct: Number($('autopct').value), metroBpm: mfBpm(), metroBeats: mfBeats(), readClef: $('readclef').value, readRange: $('readrange').value, readCount: Number($('readcount').value), readAcc: $('readacc').checked, readAdapt: $('readadapt').checked };
   // l'intervallo vale per lo spartito caricato: mentre ne carica un altro non si salva quello vecchio
   if (ex && ex.name === SPARTITI[Number($('exercise').value)].name) { data.fromBar = fromBar; data.toBar = toBar; }
+  // durante un ripasso guidato battute e «Ripeti» sono quelle del tratto: si salvano quelle di prima (se la pagina si chiude, al ritorno ci sono le tue)
+  if (review) { data.loop = review.saved.loop; if (data.fromBar !== undefined) { data.fromBar = review.saved.from; data.toBar = review.saved.to; } }
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) { storageProblem('Impostazioni non salvate', e); }
 }
 function restoreSettings() {
@@ -44,6 +46,11 @@ function restoreSettings() {
   if (c.weak !== undefined && $('weakon')) $('weakon').checked = c.weak;
   if (c.metroBpm !== undefined) $('mfbpm').value = c.metroBpm;
   if (c.metroBeats !== undefined) { $('mfbeats').value = String(c.metroBeats); mfBuildDots(); }
+  if (c.readClef) $('readclef').value = c.readClef;
+  if (c.readRange) $('readrange').value = c.readRange;
+  if (c.readCount) $('readcount').value = String(c.readCount);
+  if (c.readAcc !== undefined) $('readacc').checked = c.readAcc;
+  if (c.readAdapt !== undefined) $('readadapt').checked = c.readAdapt;
   if (c.goalRuns !== undefined) $('goalruns').value = c.goalRuns;
   if (c.goalPercent !== undefined) $('goalpct').value = c.goalPercent;
   if (c.keys) $('keys').value = String(c.keys);

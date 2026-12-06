@@ -267,6 +267,18 @@
   .revlist > li b { font-size: .98rem; }
   .revlist > li small { display: block; color: var(--muted); margin-top: 3px; }
   .revlist li ul { margin: 6px 0 0; padding-left: 20px; }
+  .readopts { align-items: end; margin-top: 10px; }
+  .readacc { margin-top: 12px; }
+  .readactions { margin-top: 14px; }
+  .readstatus { margin-top: 12px; font-weight: 600; min-height: 1.4em; }
+  .readstaff { max-width: 760px; margin: 8px auto 0; }
+  .readstaff:empty { display: none; }
+  .readresult { margin-top: 10px; padding: 10px 14px; border: 2px solid var(--ink); border-radius: 12px; background: #fff; }
+  .readresult[hidden] { display: none; }
+  .qzbox { margin-top: 12px; padding: 14px 16px; border: 2px solid var(--ink); border-radius: 12px; background: #fff; }
+  .qzbox[hidden] { display: none; }
+  .qzprompt { margin-top: 4px; font-size: 20px; font-weight: 700; line-height: 1.35; }
+  .readresult p { margin: 6px 0 0; }
   .reviewbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; padding: 8px 12px; border: 2px solid var(--ink); border-radius: 12px; background: #fff; }
   .reviewbar[hidden] { display: none; }
   .reviewbar #reviewtext { flex: 1 1 260px; font-weight: 600; }

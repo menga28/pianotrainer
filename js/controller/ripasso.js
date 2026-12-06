@@ -1,4 +1,5 @@
 // ---------- Ripasso: sessione guidata dai tuoi errori
+// Decisione dell'utente (2026-12-06): gli esercizi di ripasso restano nella scheda Ripasso, in Pratica ci sono solo esercizi di pratica. Durante la sessione la scheda di gioco di Pratica (#stage: stato, HUD, comandi, spartito) viene spostata in #revstage (stageTo), con i suoi id e i suoi collegamenti, e torna in Pratica a fine ripasso o cambiando scheda.
 // Decisione dell'utente (2026-12-06): sessione automatica, non un elenco da scegliere. Il piano (T.reviewPlan, logica pura e testata) sta nei punti deboli di spartito, mano e modalità scelti in Pratica (stesse statistiche di «Dove sbagli di più»: weakStats) e cambia a ogni ripasso perché le note migliorano. Ogni tratto gira con «Ripeti» (battute impostate da qui, giri registrati come ogni giro di Ripeti) finché ci sono NEED_GOOD giri buoni di fila o MAX_LAPS giri (T.reviewLapOk, T.reviewStep); poi passa al tratto dopo da solo.
 //TODO: provato in Chromium headless con prove finte nell'archivio e una prova a tempo simulata; non provato con la pianola vera (giri a tempo reali, passaggio da un tratto all'altro con la conta), né su telefono; con il riavvio automatico acceso un giro scartato non conta come giro del ripasso
 let review = null, revSeq = 0, revPlan = [];
@@ -48,10 +49,18 @@ function renderReviewBar(ok) {
   badge.hidden = false;
 }
 
+// Dove sta la scheda di gioco: 'ripasso' (durante «Punti deboli», l'elenco si nasconde) o 'pratica' (al suo posto, prima di Progressi). Si può chiamare più volte.
+function stageTo(where) {
+  const stage = $('stage'), inRev = where === 'ripasso';
+  if (inRev && stage.parentNode !== $('revstage')) $('revstage').appendChild(stage);
+  if (!inRev && stage.parentNode !== $('tab-pratica')) $('tab-pratica').insertBefore(stage, $('progcard'));
+  $('revhub').hidden = inRev;
+}
 function startReview() {
   if (!revPlan.length || review) return;
+  readingStop(); rhythmStop(); quizStop();
   review = { plan: revPlan, i: 0, st: { streak: 0, laps: 0 }, results: [], busy: false, saved: { from: fromBar, to: toBar, loop: $('loop').checked } };
-  showTab('pratica');
+  stageTo('ripasso');
   beginDrill();
 }
 function beginDrill() {
@@ -97,11 +106,13 @@ function reviewExit(restore = true) {
   if (!review) return;
   const r = review; review = null;
   $('reviewbar').hidden = true; $('revbadge').hidden = true;
+  stageTo('pratica');
   if (restore) { setRange(r.saved.from, r.saved.to); restoreAfterReview(r); }
 }
 
 $('revgo').onclick = startReview;
 $('revskip').onclick = () => { if (!review || review.busy) return; review.busy = true; review.results.push({ drill: review.plan[review.i], outcome: 'skipped', laps: review.st.laps }); nextDrill(); };
 $('revexit').onclick = () => {
-  if (review) { reviewExit(); stop(); renderScore(); setStatus('Ripasso interrotto. ' + idleStatus()); } else $('reviewbar').hidden = true;
+  if (review) { reviewExit(); stop(); renderScore(); setStatus('Ripasso interrotto. ' + idleStatus()); renderReviewTab(); }
+  else { $('reviewbar').hidden = true; stageTo('pratica'); renderReviewTab(); }
 };

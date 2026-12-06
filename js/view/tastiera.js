@@ -86,7 +86,7 @@ function addEvent(t, kind, midi, src, type, index, offsetMs) {
 //TODO: i note-off della pianola vera (Q49) non sono provati: la tenuta delle note lunghe dipende da loro (verificato solo con keyup sintetici in Chromium headless)
 function noteOff(midi, t, src) {
   releaseKey(midi);
-  if (!running || !session || tab !== 'pratica') return;
+  if (!running || !session || !onStage()) return;
   const ev = addEvent(t, 'off', midi, src, 'released');
   if (mode !== 'timed') return;
   const r = session.release(midi, t);

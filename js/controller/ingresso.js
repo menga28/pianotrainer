@@ -19,7 +19,8 @@ function noteOn(midi, t, src) {
       + (T.outOfRange([midi], n).length ? ` – fuori da questa tastiera (${T.noteName(L.low)}–${T.noteName(L.high)}): scegli più tasti per vederla` : '');
     return;
   }
-  if (tab !== 'pratica') return;
+  if (tab === 'ripasso' && !review) { if (rhythmActive()) rhythmPress(t); else if (quizActive()) quizPress({ midi, t }, src); else readingPress({ midi }, t, src); return; }
+  if (!onStage()) return;
   const rs = restartPress(midi, t);
   if (rs === 'first') {
     addEvent(t, 'on', midi, src, 'restart');
@@ -77,7 +78,7 @@ async function initMidi() {
 
 const KEYS = { a: 60, w: 61, s: 62, e: 63, d: 64, f: 65, t: 66, g: 67, y: 68, h: 69, u: 70, j: 71, k: 72, z: 48, x: 50, c: 52, v: 53, b: 55, n: 57, m: 59 };
 addEventListener('keydown', (e) => {
-  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || $('importdlg').open) return;
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || $('importdlg').open || typedReadingOn() || (tab === 'ripasso' && (rhythmActive() || quizActive()))) return;
   const m = KEYS[e.key.toLowerCase()];
   if (m === undefined) return;
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) { log(`Tastiera: "${e.key}" ignorata perché il focus è su un campo (${e.target.tagName}): clicca sullo spartito o fuori dai campi`); return; }

@@ -1,19 +1,21 @@
 // Progressi (record, storico), dettaglio delle prove, statistiche per nota e per battuta, grafico, serie e obiettivo.
 // Parte di trainer.js (logica pura, nessun accesso a DOM, MIDI o audio): legge i nomi delle parti da cui dipende e ne espone altri in `api` (pubblici, tutti in T) e `shared` (solo per le altre parti).
 (function (factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./sessioni.js'));
-  else { const P = (window.TrainerParts = window.TrainerParts || {}); P['progressi'] = factory(P['sessioni']); }
-})(function (sessioni) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./sessioni.js'), require('./lettura.js'));
+  else { const P = (window.TrainerParts = window.TrainerParts || {}); P['progressi'] = factory(P['sessioni'], P['lettura']); }
+})(function (sessioni, lettura) {
   'use strict';
 
   const { HANDS } = { ...sessioni.api, ...sessioni.shared };
+  const { READ_MAX, cleanReadRun } = lettura.api;
 
-  // Progressi: { version, records:{ "<modalità>|<spartito>": { percent, stars, bpm, at } }, history: [{ score, mode, percent, stars, bpm, at }], deleted: [id di prova] }.
+  // Progressi: { version, records:{ "<modalità>|<spartito>": { percent, stars, bpm, at } }, history: [{ score, mode, percent, stars, bpm, at }], deleted: [id di prova], reading: [voce del registro delle letture] }.
+  // reading: una voce per prova di «Leggi le note» (T.readRun, trainer/lettura.js), unite per data (`at`) senza doppioni, al massimo READ_MAX (le più recenti); non hanno lapidi (una voce non si cancella).
   // Il record è la prova con la percentuale più alta per spartito e modalità (a parità, la più vecchia); lo storico tiene le ultime HISTORY_MAX prove. Le funzioni non modificano i dati che ricevono.
   // deleted = «lapidi» delle prove cancellate (runId): l'unione dei progressi di due macchine è per somma, quindi senza lapide una prova tolta su una macchina tornerebbe dall'altra.
   //TODO: le lapidi più vecchie di DELETED_MAX cancellazioni si perdono: una macchina ferma da molto, con la prova ancora nello storico, potrebbe riportarla indietro
   const HISTORY_MAX = 1000, DELETED_MAX = 5000;
-  const emptyProgress = () => ({ version: 1, records: {}, history: [], deleted: [] });
+  const emptyProgress = () => ({ version: 1, records: {}, history: [], deleted: [], reading: [] });
   const recordKey = (name, mode) => `${mode}|${name}`;
   // Lo «spartito» di record, storico e grafico: per le prove con una sola mano il nome è composto («Dinah · mano destra»), così non serve cambiare il formato dei progressi né del server; «entrambe» è il nome semplice, come le prove di prima.
   const HANDS_SUFFIX = { right: ' · mano destra', left: ' · mano sinistra' };
@@ -128,7 +130,14 @@
     }
     if (Array.isArray(raw.history)) out.history = raw.history.map(cleanRun).filter(Boolean).slice(-HISTORY_MAX);
     if (Array.isArray(raw.deleted)) out.deleted = [...new Set(raw.deleted.filter(isRunId))].sort().slice(-DELETED_MAX);
+    if (Array.isArray(raw.reading)) out.reading = mergeReading(raw.reading);
     return out;
+  }
+  // Voci valide, una per `at`, ordinate per data, le ultime READ_MAX.
+  function mergeReading(list) {
+    const seen = new Map();
+    for (const r of list.map(cleanReadRun)) if (r && !seen.has(r.at)) seen.set(r.at, r);
+    return [...seen.values()].sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : 0)).slice(-READ_MAX);
   }
 
   // Tra due record dello stesso spartito e modalità: la percentuale più alta; a parità la più vecchia (e, se identica anche quella, l'ordine del testo), così l'unione non dipende dall'ordine.
@@ -142,6 +151,7 @@
   function mergeProgress(a, b) {
     const A = sanitizeProgress(a), B = sanitizeProgress(b), out = emptyProgress();
     out.deleted = [...new Set([...A.deleted, ...B.deleted])].sort().slice(-DELETED_MAX);
+    out.reading = mergeReading([...A.reading, ...B.reading]);
     const gone = new Set(out.deleted);
     for (const k of [...new Set([...Object.keys(A.records), ...Object.keys(B.records)])].sort()) {
       out.records[k] = A.records[k] && B.records[k] ? betterRecord(A.records[k], B.records[k]) : A.records[k] || B.records[k];
@@ -173,9 +183,16 @@
     if (!rec || !h) throw new Error('Prova non valida: ' + JSON.stringify(run));
     const previous = p.records[key] || null;
     const kind = !previous ? 'first' : rec.percent > previous.percent ? 'record' : 'none';
-    const next = { version: 1, records: { ...p.records }, history: [...p.history, h].slice(-HISTORY_MAX), deleted: p.deleted };
+    const next = { version: 1, records: { ...p.records }, history: [...p.history, h].slice(-HISTORY_MAX), deleted: p.deleted, reading: p.reading };
     if (kind !== 'none') next.records[key] = rec;
     return { progress: next, kind, previous };
+  }
+
+  // Aggiunge una voce del registro delle letture (T.readRun); lancia se non è valida.
+  function addReading(progress, entry) {
+    const p = sanitizeProgress(progress), r = cleanReadRun(entry);
+    if (!r) throw new Error('Lettura non valida: ' + JSON.stringify(entry));
+    return { ...p, reading: mergeReading([...p.reading, r]) };
   }
 
   // Statistiche per nota dal dettaglio di tutte le prove (runs = prove già validate da cleanRunDetail, in qualunque ordine) di uno spartito e, se dato, di una modalità.
@@ -526,7 +543,7 @@
   const pickKeepKeys = (keys, notes) => notes.map((n, i) => (keys.includes(pickKey(n)) ? i : -1)).filter((i) => i >= 0);
 
   return {
-    api: { pickRows, pickDrag, pickKey, pickKeepKeys, scoreKey, splitScoreKey, seriesByHands, seriesAllHands, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, bestRun, DELETED_MAX, RUN_MAX, DISCARD_WHY, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, WEEK_GOAL_LIMITS, dayKey, seriesFor, starCounts, chartSpans, CHART_MAX_DAYS, CHART_MAX_WEEKS, chartFloor, streak, weekStart, weekGoal, runDigest, noteStatsAcc, weakSpots, RECENT_RUNS, DECAY_HALF_LIFE, columnMatch, barMapAcc, BARMAP_RUNS_KEEP, PRACTICE_PAUSE_MS, PRACTICE_SINGLE_MS, practiceBlocks, practiceShares, formatDuration, practiceLevel, dayTotals, calendarMonth, calendarStats },
+    api: { pickRows, pickDrag, pickKey, pickKeepKeys, scoreKey, splitScoreKey, seriesByHands, seriesAllHands, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, addReading, bestRun, DELETED_MAX, RUN_MAX, DISCARD_WHY, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, WEEK_GOAL_LIMITS, dayKey, seriesFor, starCounts, chartSpans, CHART_MAX_DAYS, CHART_MAX_WEEKS, chartFloor, streak, weekStart, weekGoal, runDigest, noteStatsAcc, weakSpots, RECENT_RUNS, DECAY_HALF_LIFE, columnMatch, barMapAcc, BARMAP_RUNS_KEEP, PRACTICE_PAUSE_MS, PRACTICE_SINGLE_MS, practiceBlocks, practiceShares, formatDuration, practiceLevel, dayTotals, calendarMonth, calendarStats },
     shared: { isInt },
   };
 });

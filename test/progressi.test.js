@@ -7,7 +7,7 @@ const { targets, mk, at } = require('./ausili.js');
 {
   const run = (o) => Object.assign({ score: 'Scala di C', mode: 'timed', percent: 80, stars: 1, bpm: 60, at: '2026-12-04T10:00:00.000Z' }, o);
   const E = () => T.emptyProgress();
-  assert.deepStrictEqual(E(), { version: 1, records: {}, history: [], deleted: [] });
+  assert.deepStrictEqual(E(), { version: 1, records: {}, history: [], deleted: [], reading: [] });
   assert.notStrictEqual(E().records, E().records);
   assert.strictEqual(T.recordKey('Scala di C', 'timed'), 'timed|Scala di C');
   assert.notStrictEqual(T.recordKey('A', 'timed'), T.recordKey('A', 'wait'));
@@ -257,7 +257,7 @@ const { targets, mk, at } = require('./ausili.js');
     assert.strictEqual(big.log[big.log.length - 1], 'riga ' + (T.RUN_MAX.log + 9));
     assert.strictEqual(bad((l) => { l.notes = Array.from({ length: T.RUN_MAX.notes + 1 }, () => l.notes[0]); }), null);
     assert.strictEqual(bad((l) => { l.log = ['x'.repeat(1000)]; }).log[0].length, T.RUN_MAX.line);
-    assert.deepStrictEqual(Object.keys(T.emptyProgress()).sort(), ['deleted', 'history', 'records', 'version']);
+    assert.deepStrictEqual(Object.keys(T.emptyProgress()).sort(), ['deleted', 'history', 'reading', 'records', 'version']);
   }
 
   // tentativo scartato: `discarded` = 'auto' (riavvio automatico) o 'stop' (fermato o ricominciato); le note non ancora suonate restano 'pending'; valori sconosciuti si tolgono, la prova resta valida
@@ -741,4 +741,26 @@ const { targets, mk, at } = require('./ausili.js');
   assert.ok(m('scartata (fermata o ricominciata) · 4 note · 25%', '<30'), 'conta la percentuale, non il numero di note');
   assert.ok(!m('a tempo 60', '>80'), 'senza percentuale non c\'è nulla da confrontare');
   assert.ok(m('85%', '85'), 'solo un numero: testo contenuto');
+}
+
+// --- registro delle letture dentro i progressi (vedi trainer/lettura.js): si salva, si unisce senza doppioni e sopravvive a addRun e removeRun
+{
+  const rd = (i, o = {}) => ({ at: new Date(Date.UTC(2026, 11, 1, 10, i)).toISOString(), clef: 'both', range: 'staff', acc: false, done: 16, complete: true, percent: 90, avgMs: 5000 - i, totalMs: 80000, mistakes: 1, octaveErrors: 0, slowest: [], confusions: [], per: [], ...o });
+  let p = T.addReading(T.emptyProgress(), rd(1));
+  assert.deepStrictEqual(p.reading, [rd(1)]);
+  assert.deepStrictEqual(T.emptyProgress().reading, [], 'addReading non modifica l\'originale');
+  assert.throws(() => T.addReading(T.emptyProgress(), { at: 'no' }), /non valida/);
+  const run = { score: 'Scala di C', mode: 'timed', percent: 80, stars: 1, bpm: 60, at: '2026-12-04T10:00:00.000Z' };
+  assert.deepStrictEqual(T.addRun(p, run).progress.reading, [rd(1)], 'addRun tiene le letture');
+  assert.deepStrictEqual(T.removeRun(T.addRun(p, run).progress, T.runId(run)).reading, [rd(1)], 'removeRun tiene le letture');
+  const a = T.addReading(T.addReading(T.emptyProgress(), rd(1)), rd(3)), b = T.addReading(T.addReading(T.emptyProgress(), rd(2)), rd(3));
+  const m = T.mergeProgress(a, b);
+  assert.deepStrictEqual(m.reading.map((x) => x.at), [rd(1), rd(2), rd(3)].map((x) => x.at), 'unione senza doppioni, per data');
+  assert.deepStrictEqual(T.mergeProgress(b, a), m); assert.deepStrictEqual(T.mergeProgress(m, m), m);
+  assert.deepStrictEqual(T.sanitizeProgress({ version: 1, records: {}, history: [], reading: [rd(1), { at: 'rotta' }, null, rd(1)] }).reading, [rd(1)], 'scarta le voci rotte e i doppioni');
+  assert.deepStrictEqual(T.sanitizeProgress({ version: 1, records: {}, history: [] }).reading, [], 'dati vecchi senza il campo');
+  let big = T.emptyProgress();
+  const many = Array.from({ length: T.READ_MAX + 5 }, (_, i) => rd(i % 60, { at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString() }));
+  big = T.sanitizeProgress({ version: 1, records: {}, history: [], reading: many });
+  assert.strictEqual(big.reading.length, T.READ_MAX); assert.strictEqual(big.reading[big.reading.length - 1].at, many[many.length - 1].at, 'restano le più recenti');
 }

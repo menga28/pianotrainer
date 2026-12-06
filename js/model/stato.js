@@ -4,6 +4,8 @@ const $ = (id) => document.getElementById(id);
 const handsNow = () => (T.hasBothHands(targets) ? $('hands').value : 'both');
 const curKey = () => T.scoreKey(SPARTITI[Number($('exercise').value)].name, handsNow());
 let tab = 'pratica';
+// La scheda di gioco (#stage: HUD, comandi, spartito) è in Pratica, oppure in Ripasso mentre c'è un ripasso guidato: lì valgono MIDI, tastiera del PC, R ed Esc come in Pratica.
+const onStage = () => tab === 'pratica' || (tab === 'ripasso' && !!review);
 let chordSel = { pc: 0, id: 'maj', clef: 'bass', inv: 0 };
 // clef = il rigo attivo, quello che illumina la tastiera (basso = ottava C3, violino = C4); i due righi si disegnano sempre insieme
 const chordBase = (clef = chordSel.clef) => (clef === 'bass' ? 48 : 60), chordInfoSel = (id = chordSel.id, inv = chordSel.inv, clef = chordSel.clef) => T.chordInfo(chordSel.pc, id, chordBase(clef), inv);
