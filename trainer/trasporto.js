@@ -109,6 +109,78 @@
     return ts.performanceTime + (whenSec - ts.contextTime) * 1000;
   }
 
+  // ---------- Ripasso: sessione guidata dai tuoi errori recenti
+  // Decisione dell'utente (2026-12-06): non un elenco da scegliere ma una sessione che fa ripetere di seguito i punti deboli, passando al successivo dopo qualche giro buono. Un errore spesso dipende dal cambio
+  // (da quale accordo si arriva) e dalla vicinanza: il tratto da ripetere comincia dal battito prima del punto debole, così il cambio fa parte dell'esercizio.
+  const REVIEW = { MAX_DRILLS: 4, MAX_BARS: 4, NEED_GOOD: 3, MAX_LAPS: 10, MIN_RUNS: 3, MIN_RATE: 0.3, PASS_PERCENT: 80 };
+  const REVIEW_KINDS = ['missed', 'late', 'early', 'short', 'wrong']; // a pari merito vince il primo, come in weakSpots
+  const barIndexOf = (beat, bars) => { let b = 1; bars.forEach((s, k) => { if (s <= beat + 1e-9) b = k + 1; }); return b; };
+  // notes: le note delle statistiche (T.noteStats/noteStatsAcc: beat, midis, runs, weightedRate, counts, wrong, confusions); bars: battito d'inizio di ogni battuta.
+  // Ritorna i tratti da ripetere, i più gravi per primi (al massimo MAX_DRILLS): { fromBar, toBar, kind, severity, spots: [{ key, beat, midis, kind, rate, runs, prevMidis, swap? }] }.
+  // Un punto debole è una nota con almeno MIN_RUNS prove e tasso di errore pesato nel tempo >= MIN_RATE (tutto lo storico, le prove recenti pesano di più: T.DECAY_HALF_LIFE; non solo le ultime 5); il tratto va dalla battuta del battito prima (se è nella stessa battuta o nella precedente, prevMidis = ciò che si suona lì) alla sua;
+  // tratti che si toccano o si sovrappongono si uniscono finché non superano MAX_BARS battute; il tipo di un tratto è quello del suo punto più grave, la gravità la somma dei tassi di errore.
+  function reviewPlan(notes, bars, o = {}) {
+    const { maxDrills = REVIEW.MAX_DRILLS, maxBars = REVIEW.MAX_BARS, minRuns = REVIEW.MIN_RUNS, minRate = REVIEW.MIN_RATE } = o;
+    const beats = [...new Set(notes.map((n) => n.beat))].sort((a, b) => a - b);
+    const midisAt = (beat) => [...new Set(notes.filter((n) => n.beat === beat).flatMap((n) => n.midis))].sort((a, b) => a - b);
+    const spots = notes.filter((n) => n.runs >= minRuns && n.weightedRate >= minRate).sort((a, b) => a.beat - b.beat).map((n) => {
+      const c = { missed: n.counts.missed, late: n.counts.late, early: n.counts.early, short: n.counts.short, wrong: n.wrong };
+      const kind = REVIEW_KINDS.reduce((best, k) => (c[k] > c[best] ? k : best), REVIEW_KINDS[0]);
+      const bar = barIndexOf(n.beat, bars), k = beats.indexOf(n.beat), prev = k > 0 ? beats[k - 1] : null;
+      const near = prev !== null && barIndexOf(prev, bars) >= bar - 1;
+      const spot = { key: n.key, beat: n.beat, midis: n.midis.slice(), kind, rate: n.weightedRate, runs: n.runs, prevMidis: near ? midisAt(prev) : null };
+      if (kind === 'wrong' && n.confusions && n.confusions.length) spot.swap = n.confusions[0].midi;
+      return { spot, fromBar: near ? barIndexOf(prev, bars) : bar, toBar: bar };
+    });
+    const drills = [];
+    spots.forEach((x) => {
+      const d = drills[drills.length - 1];
+      if (d && x.fromBar <= d.toBar + 1 && Math.max(d.toBar, x.toBar) - Math.min(d.fromBar, x.fromBar) + 1 <= maxBars) {
+        d.fromBar = Math.min(d.fromBar, x.fromBar); d.toBar = Math.max(d.toBar, x.toBar); d.spots.push(x.spot);
+      } else drills.push({ fromBar: x.fromBar, toBar: x.toBar, spots: [x.spot] });
+    });
+    return drills.map((d) => {
+      const worst = d.spots.reduce((b, s) => (s.rate > b.rate ? s : b), d.spots[0]);
+      return { ...d, kind: worst.kind, severity: d.spots.reduce((a, s) => a + s.rate, 0) };
+    }).sort((a, b) => b.severity - a.severity || a.fromBar - b.fromBar).slice(0, maxDrills);
+  }
+  // Un giro del ripasso è buono se i punti deboli del tratto sono stati suonati tutti giusti (nessuno giudicato = non buono) e il punteggio del giro arriva a PASS_PERCENT.
+  // notes: le note del giro (T.runNotes: beat, midis, status, wrong).
+  function reviewLapOk(drill, notes, percent) {
+    const byKey = new Map(notes.map((n) => [`${n.beat}|${n.midis.join('+')}`, n]));
+    let seen = 0;
+    for (const s of drill.spots) {
+      const n = byKey.get(s.key);
+      if (!n || n.status === 'pending' || n.status === 'skipped') continue;
+      seen++;
+      if (n.status !== 'ok' || n.wrong.length) return false;
+    }
+    return seen > 0 && percent >= REVIEW.PASS_PERCENT;
+  }
+  // Dopo un giro: NEED_GOOD giri buoni di fila = tratto superato ('passed'); MAX_LAPS giri senza riuscirci = si va avanti lo stesso ('giveup'). state { streak, laps }.
+  function reviewStep(state, ok) {
+    const laps = state.laps + 1, streak = ok ? state.streak + 1 : 0;
+    return { laps, streak, action: streak >= REVIEW.NEED_GOOD ? 'passed' : laps >= REVIEW.MAX_LAPS ? 'giveup' : 'continue' };
+  }
+
+  // Una prova salvata rimostrata sullo spartito: gli esiti per bersaglio (stessa lunghezza di targets), cercando ogni nota della prova per battito e altezze (l'indice salvato non basta: dipende dalla mano). Ciò che la prova non ha giudicato è 'skipped'.
+  // Il dettaglio salvato non porta tenuta e durata (heldMs, neededMs): per le note «short» resta solo l'esito.
+  function replayResults(targets, notes) {
+    const key = (beat, midis) => `${beat}|${midis.join('+')}`;
+    const by = new Map(notes.map((n) => [key(n.beat, n.midis), n]));
+    return targets.map((t) => {
+      const n = by.get(key(t.beat, t.midis));
+      return n ? { status: n.status, offsetMs: n.offsetMs, wrong: n.wrong.slice() } : { status: 'skipped', offsetMs: null, wrong: [] };
+    });
+  }
+
+  // Le battute (da 1) di una prova salvata: dalla battuta di fromBeat a quella dell'ultima nota giudicata (a partire dal Ripeti: la selezione di quel giro); barStarts = battito di inizio di ogni battuta.
+  function runRange(run, barStarts) {
+    const barOf = (beat) => Math.max(1, barStarts.filter((b) => b <= beat + 1e-9).length);
+    const last = run.notes.reduce((m, n) => Math.max(m, n.beat), run.fromBeat);
+    return { from: barOf(run.fromBeat), to: Math.max(barOf(run.fromBeat), barOf(last)) };
+  }
+
   // Indice della battuta sotto il punto (x, y) dello SVG, o -1. bars = [{left, right, top, bottom}]; margin allarga in verticale (le note e i nomi stanno fuori dal rigo).
   function barAt(bars, x, y, margin = 0) {
     if (!bars) return -1;
@@ -195,7 +267,7 @@
   }
 
   return {
-    api: { startsOn, firstGroup, beatOfBar, countdownAt, countInCue, barAt, centerScrollDelta, beatAt, beatInBar, playheadAt, LATENCY_SETTLE_MS, LATENCY_TOL_MS, latencySettled, audibleMs, endBeatOfBar, normalizeRange, isFullRange, toggleRange, lapTiming, lapAt, lapClicks, loopSummary },
+    api: { REVIEW, reviewPlan, reviewLapOk, reviewStep, startsOn, replayResults, runRange, firstGroup, beatOfBar, countdownAt, countInCue, barAt, centerScrollDelta, beatAt, beatInBar, playheadAt, LATENCY_SETTLE_MS, LATENCY_TOL_MS, latencySettled, audibleMs, endBeatOfBar, normalizeRange, isFullRange, toggleRange, lapTiming, lapAt, lapClicks, loopSummary },
     shared: {  },
   };
 });

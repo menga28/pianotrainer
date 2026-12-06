@@ -93,7 +93,7 @@ function noteOff(midi, t, src) {
   if (!r) return;
   if (ev) { ev.type = 'short'; ev.index = r.index; }
   const what = T.labelOf(session.targets[r.index].midis, true);
-  log(`${src}: ${T.noteNameBoth(midi)} (${midi}) rilasciata dopo ${Math.round(r.heldMs)} ms, ne servivano ${Math.round(r.neededMs)} -> short`);
+  log(`${src}: ${T.keyLabel(midi)} (${midi}) rilasciata dopo ${Math.round(r.heldMs)} ms, ne servivano ${Math.round(r.neededMs)} -> short`);
   setStatus(`${what}: rilasciato troppo presto (${Math.round(r.heldMs)} ms su ${Math.round(r.neededMs)} ms da tenere)`);
   if (autoRestartCheck()) return;
   renderScore();

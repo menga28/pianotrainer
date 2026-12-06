@@ -40,6 +40,7 @@ function recordLap() {
   showResult(g, note);
   showLapBadge(n, g);
   renderLaps(); renderChips();
+  reviewLap(g);
 }
 // Massimo già ottenuto per questo spartito, mano e (a tempo) BPM, fisso nel #hud mentre suoni: serve da bersaglio. Conta solo lo storico (prove intere): con un intervallo scelto non si mostra, perché non è confrontabile.
 // `fresh` (da recordRun): il massimo è appena stato battuto o raggiunto in questa prova.
@@ -85,7 +86,7 @@ function loopStep(now) {
     if (!$('loop').checked) { endLoop(); return 'end'; }
     const t = T.lapTiming(n, L.p);
     L.lap = n; L.recorded = false; resetLapDetail();
-    session = new T.TimedSession(targets, { bpm: L.bpm, startMs: t.startMs, tolMs: L.tolMs, fromBeat: L.p.fromBeat, toBeat: L.p.toBeat, hands: session.hands });
+    session = new T.TimedSession(targets, { bpm: L.bpm, startMs: t.startMs, tolMs: L.tolMs, holdFraction: L.holdFraction, fromBeat: L.p.fromBeat, toBeat: L.p.toBeat, hands: session.hands });
     countIn = L.p.gapBeats > 0 ? { firstClickMs: t.cueFirstMs - runCalibMs, beatMs: L.p.beatMs, countBeats: L.p.gapBeats } : null;
     for (let k = L.scheduled + 1; k <= n + 2; k++) scheduleLapClicks(k);
     L.scheduled = Math.max(L.scheduled, n + 2);
@@ -135,7 +136,7 @@ function loop() {
   }
   if (!loopRun && session.finished) { finish(); return; }
   if (dirty) renderScore(); else placePlayhead(now);
-  if (mode === 'wait' && (dirty || followRow === null)) followWait();
+  if (mode === 'wait') followWait();
   updateGuide(now);
   requestAnimationFrame(loop);
 }

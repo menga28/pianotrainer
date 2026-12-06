@@ -42,6 +42,23 @@
     return a === b ? a : a.replace(/-?\d+$/, '') + '/' + b;
   }
 
+  // Nome del tasto con le due nomenclature, per il registro eventi: "D4 = Re4", tasto nero "F#/Gb3 = Fa#/Solb3".
+  const keyLabel = (midi) => `${noteNameBoth(midi)} = ${noteNameItBoth(midi)}`;
+
+  // Spiega un messaggio MIDI grezzo ([stato, dato1, dato2]) per il registro eventi; stringa vuota se non lo descrivo (clock, active sensing, ...).
+  function midiMessageText(data) {
+    const [st, d1, d2] = data;
+    if (st === undefined || st < 0x80 || st >= 0xf0) return '';
+    const ch = `canale ${(st & 0x0f) + 1}`, kind = st & 0xf0;
+    if (kind === 0x90 && d2 > 0) return `nota accesa ${keyLabel(d1)} (${d1}), velocità ${d2}, ${ch}`;
+    if (kind === 0x80 || kind === 0x90) return `nota spenta ${keyLabel(d1)} (${d1}), velocità ${d2}, ${ch}`;
+    if (kind === 0xa0) return `pressione sul tasto ${keyLabel(d1)} (${d1}), valore ${d2}, ${ch}`;
+    if (kind === 0xb0) return `controllo ${d1} = ${d2}, ${ch}`;
+    if (kind === 0xc0) return `cambio programma ${d1}, ${ch}`;
+    if (kind === 0xe0) return `pitch bend ${d1 + d2 * 128}, ${ch}`;
+    return '';
+  }
+
   // Token: "g4/q", "f#4/8", "bb3/h", "c4/q." (puntata), "r/q" (pausa).
   // Accordo: più note unite da +, "c3+e3+g3/h"; vengono ordinate dalla più grave e midi/key/acc sono quelli della più grave.
   function parsePitch(p, tok) {
@@ -142,7 +159,7 @@
   const mod12 = (x) => ((x % 12) + 12) % 12;
 
   return {
-    api: { DURATIONS, noteName, noteNameIt, noteNameBoth, noteNameItBoth, parseToken, parseExercise, targetsOf, buildTargets, targetsFromSteps },
+    api: { DURATIONS, noteName, noteNameIt, noteNameBoth, noteNameItBoth, keyLabel, midiMessageText, parseToken, parseExercise, targetsOf, buildTargets, targetsFromSteps },
     shared: { NAMES_EN, NAMES_EN_FLAT, STEP, mod12 },
   };
 });

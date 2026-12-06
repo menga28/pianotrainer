@@ -4,6 +4,23 @@ const T = require('../trainer.js');
 const { measures, targets } = require('./ausili.js');
 
 // --- nomi e parsing
+
+// --- nome del tasto con le due nomenclature (registro eventi): anglosassone = italiana
+assert.strictEqual(T.keyLabel(62), 'D4 = Re4');
+assert.strictEqual(T.keyLabel(60), 'C4 = Do4');
+assert.strictEqual(T.keyLabel(54), 'F#/Gb3 = Fa#/Solb3', 'tasto nero: entrambe le grafie in entrambe le lingue');
+assert.strictEqual(T.keyLabel(21), 'A0 = La0');
+
+// --- messaggio MIDI grezzo spiegato (registro eventi)
+assert.strictEqual(T.midiMessageText([0x80, 0x3e, 0x40]), 'nota spenta D4 = Re4 (62), velocità 64, canale 1');
+assert.strictEqual(T.midiMessageText([0x90, 0x36, 0x7f]), 'nota accesa F#/Gb3 = Fa#/Solb3 (54), velocità 127, canale 1');
+assert.strictEqual(T.midiMessageText([0x93, 0x3c, 0x00]), 'nota spenta C4 = Do4 (60), velocità 0, canale 4', 'note-on con velocità 0 = nota spenta');
+assert.strictEqual(T.midiMessageText([0xa0, 0x3c, 0x20]), 'pressione sul tasto C4 = Do4 (60), valore 32, canale 1');
+assert.strictEqual(T.midiMessageText([0xb0, 0x40, 0x7f]), 'controllo 64 = 127, canale 1');
+assert.strictEqual(T.midiMessageText([0xc2, 0x05]), 'cambio programma 5, canale 3');
+assert.strictEqual(T.midiMessageText([0xe0, 0x00, 0x40]), 'pitch bend 8192, canale 1');
+assert.strictEqual(T.midiMessageText([0xf8]), '', 'messaggio che non descrivo: stringa vuota');
+assert.strictEqual(T.midiMessageText([]), '');
 assert.strictEqual(T.noteName(60), 'C4');
 assert.strictEqual(T.noteName(67), 'G4');
 assert.strictEqual(T.noteName(61), 'C#4');

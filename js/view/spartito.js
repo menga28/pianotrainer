@@ -9,11 +9,37 @@ function noteLabel(svg, x, y, text, bold, size, tag) {
   return t;
 }
 
+// Il perché di ogni nota non verde (T.problemOf: «manca D4», «lasciata presto 656 su 750 ms», «presto 190 ms»…) scritto sopra la nota, nel suo stesso colore, finché dura la prova e dopo la fine fino alla prossima; sparisce con una nuova prova o cambiando spartito, mano o modalità. Non è un colore nuovo: usa quelli dei tempi.
+//TODO: etichette provate solo con tasti sintetici in Chromium headless (VexFlow e OSMD): da vedere durante una prova con la Q49 e su telefono; con note molto vicine (crome) le scritte possono toccarsi
+function paintErrors() {
+  document.querySelectorAll('#score .errmark').forEach((el) => el.remove());
+  const svg = $('score').querySelector('svg');
+  if (!svg || !ex || !session || listenRun) return;
+  const NS = 'http://www.w3.org/2000/svg';
+  session.results.forEach((r, i) => {
+    const lines = T.problemOf(session.targets[i], r, T.noteNameBoth), b = lines.length ? weakBox(i) : null;
+    if (!b) return;
+    const c = COLORS[r.status === 'pending' ? 'wrong' : r.status];
+    const t = document.createElementNS(NS, 'text');
+    t.setAttribute('class', 'errmark'); t.setAttribute('x', b.x); t.setAttribute('text-anchor', 'middle');
+    t.setAttribute('font-size', '11'); t.setAttribute('font-weight', '700'); t.setAttribute('font-family', 'system-ui, sans-serif');
+    t.setAttribute('fill', c); t.setAttribute('stroke', '#fff'); t.setAttribute('stroke-width', '3'); t.setAttribute('paint-order', 'stroke');
+    t.setAttribute('pointer-events', 'none');
+    lines.forEach((l, k) => {
+      const sp = document.createElementNS(NS, 'tspan');
+      sp.setAttribute('x', b.x); sp.setAttribute('y', b.top - 22 - (lines.length - 1 - k) * 13);
+      sp.textContent = l;
+      t.appendChild(sp);
+    });
+    svg.appendChild(t);
+  });
+}
+
 //TODO: rigo del basso e accordi verificati solo a riposo e con tasti del PC in Chromium headless: da provare durante un esercizio con la Q49 (3 note entro 80 ms), su telefono e con il cursore a tempo sui due righi
 function renderScore() {
   if (!ex) return;
   kbPlaced = null;
-  if (ex.xml) { paintOsmd(); placePlayhead(performance.now()); updateGuide(performance.now()); return; }
+  if (ex.xml) { paintOsmd(); paintErrors(); placePlayhead(performance.now()); updateGuide(performance.now()); return; }
   const VF = Vex.Flow;
   const box = $('score');
   box.innerHTML = '';
@@ -91,6 +117,7 @@ function renderScore() {
   drawStartMark();
   paintWeakCached();
   paintPicked();
+  paintErrors();
   playEl = document.createElementNS('http://www.w3.org/2000/svg', 'line');
   playEl.setAttribute('stroke', '#15171c'); playEl.setAttribute('stroke-width', '3'); playEl.setAttribute('stroke-linecap', 'round'); playEl.setAttribute('opacity', '.6');
   playEl.setAttribute('display', 'none');
@@ -106,7 +133,7 @@ function followScore(bar) {
   const y = staveYs[bar], svg = $('score').querySelector('svg'), ctm = svg && svg.getScreenCTM();
   if (!y || !ctm) return;
   kbBar = bar; placeKbPanel();
-  if (y.top === followRow) return;
+  if (followRow !== null && Math.abs(y.top - followRow) < 40) return; // la y del rigo oscilla di qualche px a ogni ridisegno: è lo stesso rigo; i righi distano molto di più
   followRow = y.top;
   const pt = svg.createSVGPoint();
   pt.y = y.top - 14; const top = pt.matrixTransform(ctm).y;
@@ -182,5 +209,6 @@ function rangeText() {
   const r = all ? '' : fromBar === toBar ? `sulla battuta ${fromBar}` : toBar >= barStarts.length ? `dalla battuta ${fromBar}` : `dalle battute ${fromBar}-${toBar}`;
   return r + (loopRun || $('loop').checked ? (r ? ', ' : '') + 'in ripetizione' : '');
 }
-function idleStatus() { const r = rangeText(); return !targets.length ? 'Carico lo spartito…' : `Suona ${startLabel()} per partire${r ? ' ' + r : ''}, o premi Inizia.`; }
+function autoStartOn() { return $('autostart').checked; }
+function idleStatus() { const r = rangeText(); return !targets.length ? 'Carico lo spartito…' : autoStartOn() ? `Suona ${startLabel()} per partire${r ? ' ' + r : ''}, o premi Inizia.` : `Premi Inizia${r ? ' ' + r : ''}.`; }
 

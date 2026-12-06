@@ -362,9 +362,9 @@ const { targets, mk, at } = require('./ausili.js');
     assert.strictEqual(T.noteStats(runs.slice(0, 7), 'S', 'timed').notes[0].trend, null); // 5 recenti + 2 precedenti: troppo poche
   }
 
-  // punti deboli da segnare sullo spartito: note con errori frequenti nelle ultime 5 prove (servono almeno 3 prove), le peggiori per prime, al massimo `max`
+  // punti deboli da segnare sullo spartito: note con tasso di errore pesato nel tempo (tutte le prove, le recenti contano di più: weightedRate) >= 0,3 e almeno 3 prove, le peggiori per prime, al massimo `max`
   {
-    // 8 prove: A sempre in ritardo; B sbagliata 2 volte su 5 recenti; C una sola volta; D vista solo 2 volte; E solo errori vecchi; F tasto sbagliato (Re al posto di Do)
+    // 8 prove: A in ritardo dalla quarta in poi; B sbagliata 2 volte; C una sola volta; D vista solo 2 volte; E solo errori vecchi; F tasto sbagliato (Re al posto di Do) dalla quinta
     const bad = (d, k) => d >= 3 && k.includes(d);
     const run = (d) => R(d, [
       N(0, 0, 60, d >= 3 ? 'late' : 'ok', d >= 3 ? 150 : 0),
@@ -375,18 +375,28 @@ const { targets, mk, at } = require('./ausili.js');
       N(5, 5, 72, 'ok', 0, d >= 4 ? [74, 74, 73] : []),
     ]);
     const st = T.noteStats(Array.from({ length: 8 }, (_, d) => run(d)), 'S', 'timed');
+    const D = Math.pow(0.5, 1 / T.DECAY_HALF_LIFE);
+    const wr = (bits) => bits.reduce((a, b, k) => a + b * Math.pow(D, bits.length - 1 - k), 0) / bits.reduce((a, _, k) => a + Math.pow(D, bits.length - 1 - k), 0);
+    const rate = { 60: wr([0, 0, 0, 1, 1, 1, 1, 1]), 62: wr([0, 0, 0, 0, 1, 0, 0, 1]), 64: wr([0, 0, 0, 0, 0, 1, 0, 0]), 67: wr([1, 1, 1, 0, 0, 0, 0, 0]), 72: wr([0, 0, 0, 0, 1, 1, 1, 1]) };
     const w = T.weakSpots(st);
-    assert.deepStrictEqual(w.map((x) => x.midis[0]), [60, 72, 62]);
-    assert.deepStrictEqual([w[0].rate, w[0].runs, w[0].kind], [1, 5, 'late']);
-    assert.deepStrictEqual([w[1].kind, w[1].swap], ['wrong', 74]); // 2 volte Re5 contro 1 volta Do#5: la più frequente
-    assert.deepStrictEqual([w[2].rate, w[2].kind], [0.4, 'missed']);
-    assert.deepStrictEqual(w.map((x) => x.beat), [0, 5, 1]);
-    assert.ok(!('swap' in w[0]));
-    assert.deepStrictEqual(T.weakSpots(st, { max: 1 }).map((x) => x.midis[0]), [60]);
-    assert.deepStrictEqual(T.weakSpots(st, { minRate: 0.9 }).map((x) => x.midis[0]), [60]);
-    assert.deepStrictEqual(T.weakSpots(st, { minRuns: 6 }), [], 'la finestra recente è di 5 prove: con 6 richieste non c\'è mai niente');
+    const want = [60, 72, 67].sort((x, y) => rate[y] - rate[x]); // sopra 0,3: A, F e anche E (gli errori vecchi pesano ancora); B (0,26), C e D (2 prove) no
+    assert.ok(rate[62] < 0.3 && rate[67] >= 0.3 && rate[72] >= 0.3);
+    assert.deepStrictEqual(w.map((x) => x.midis[0]), want);
+    assert.ok(Math.abs(w[0].rate - rate[w[0].midis[0]]) < 1e-9);
+    const a = w.find((x) => x.midis[0] === 60), f = w.find((x) => x.midis[0] === 72), e = w.find((x) => x.midis[0] === 67);
+    assert.deepStrictEqual([a.runs, a.errors, a.kind], [8, 5, 'late'], 'runs ed errors sono i totali, non la finestra recente');
+    assert.deepStrictEqual([f.kind, f.swap], ['wrong', 74]); // 2 volte Re5 contro 1 volta Do#5: la più frequente
+    assert.deepStrictEqual([e.kind, e.errors], ['missed', 3]);
+    assert.ok(!('swap' in a));
+    assert.deepStrictEqual(T.weakSpots(st, { max: 1 }).map((x) => x.midis[0]), [want[0]]);
+    assert.deepStrictEqual(T.weakSpots(st, { minRate: 0.6 }).map((x) => x.midis[0]), [60]);
+    assert.deepStrictEqual(T.weakSpots(st, { minRuns: 9 }), [], 'servono più prove di quelle che ci sono');
     assert.deepStrictEqual(T.weakSpots({ notes: [] }), []);
     assert.deepStrictEqual(T.weakSpots(T.noteStats([], 'S', 'timed')), []);
+    // una nota sbagliata per mesi ma giusta nelle ultime 5 prove si vede ancora
+    const long = T.noteStats([...Array(60).fill(1), ...Array(5).fill(0)].map((b, k) => R(k, [N(0, 0, 60, b ? 'late' : 'ok', b ? 150 : 0)])), 'S', 'timed');
+    assert.strictEqual(long.notes[0].recentRate, 0);
+    assert.strictEqual(T.weakSpots(long).length, 1);
   }
 
   // noteStatsAcc: stesse statistiche accumulate una prova alla volta (in ordine di data), senza tenere le prove in memoria; stesso risultato di noteStats
@@ -602,4 +612,133 @@ const { targets, mk, at } = require('./ausili.js');
   assert.deepStrictEqual(T.pickKeepKeys(['1|60', '2.5|62+65'], [{ beat: 2.5, midis: [62, 65] }, { beat: 0, midis: [60] }, { beat: 1, midis: [60] }]), [0, 2], 'rimappa');
   assert.strictEqual(T.pickKey({ beat: 2.5, midis: [62, 65] }), '2.5|62+65');
   assert.strictEqual(T.pickKey({ beat: 0.1 + 0.2, midis: [60] }), '0.3|60', 'battiti frazionari senza errori di arrotondamento');
+}
+
+// --- Calendario: quanto tempo si è davvero suonato (dalle prove, non dal sito aperto)
+{
+  const S = 1000, MIN = 60 * S;
+  assert.strictEqual(T.PRACTICE_PAUSE_MS, 2 * MIN);
+  // un blocco = prove con meno di PRACTICE_PAUSE_MS tra una e l'altra: ogni prova vale il tempo dalla precedente; la prima il tempo tipico (mediana) tra le prove del blocco
+  {
+    const t = [0, 10 * S, 20 * S, 40 * S];
+    const b = T.practiceBlocks(t);
+    assert.strictEqual(b.length, 1);
+    assert.deepStrictEqual(b[0].shares, [10 * S, 10 * S, 10 * S, 20 * S]); // mediana di 10, 10, 20 = 10
+    assert.strictEqual(b[0].ms, 50 * S);
+    assert.deepStrictEqual([b[0].first, b[0].last], [0, 3]);
+    assert.deepStrictEqual(T.practiceShares(t), [10 * S, 10 * S, 10 * S, 20 * S]);
+  }
+  // una pausa lunga chiude il blocco: non conta come pratica (120 s esatti ancora sì)
+  {
+    const t = [0, 10 * S, 10 * S + 120 * S, 10 * S + 120 * S + 130 * S, 10 * S + 120 * S + 130 * S + 6 * S];
+    const b = T.practiceBlocks(t);
+    assert.strictEqual(b.length, 2);
+    assert.deepStrictEqual(b[0].shares, [10 * S, 10 * S, 120 * S]);
+    assert.deepStrictEqual(b[1].shares, [6 * S, 6 * S]);
+    assert.deepStrictEqual([b[1].first, b[1].last], [3, 4]);
+  }
+  // una prova da sola: tempo di una prova breve
+  assert.deepStrictEqual(T.practiceShares([5 * S]), [T.PRACTICE_SINGLE_MS]);
+  assert.deepStrictEqual(T.practiceShares([]), []);
+  // ordine qualunque in ingresso: lavora sulle date; valori non validi ignorati con quota 0
+  assert.deepStrictEqual(T.practiceShares([20 * S, 0, 10 * S]), [10 * S, 10 * S, 10 * S]);
+  assert.deepStrictEqual(T.practiceShares([0, NaN, 10 * S]), [10 * S, 0, 10 * S]);
+  // somma delle quote = durata dei blocchi
+  {
+    const t = [0, 7 * S, 50 * S, 400 * S, 405 * S, 407 * S];
+    assert.strictEqual(T.practiceShares(t).reduce((a, b) => a + b, 0), T.practiceBlocks(t).reduce((a, b) => a + b.ms, 0));
+  }
+
+  // durata scritta
+  assert.strictEqual(T.formatDuration(0), '0 min');
+  assert.strictEqual(T.formatDuration(20 * S), '< 1 min');
+  assert.strictEqual(T.formatDuration(MIN), '1 min');
+  assert.strictEqual(T.formatDuration(44 * MIN + 29 * S), '44 min');
+  assert.strictEqual(T.formatDuration(44 * MIN + 30 * S), '45 min');
+  assert.strictEqual(T.formatDuration(60 * MIN), '1 h');
+  assert.strictEqual(T.formatDuration(88 * MIN), '1 h 28 min');
+  assert.strictEqual(T.formatDuration(59 * MIN + 40 * S), '1 h');
+  assert.strictEqual(T.formatDuration(NaN), '0 min');
+
+  // intensità del giorno (0 = niente)
+  assert.deepStrictEqual([0, 1, 9 * MIN, 10 * MIN, 29 * MIN, 30 * MIN, 59 * MIN, 60 * MIN, 5 * 60 * MIN].map(T.practiceLevel), [0, 1, 1, 2, 2, 3, 3, 4, 4]);
+
+  // totali per giorno (ora locale) da [{at: ISO, ms}]
+  const iso = (y, m, d, h = 12, mi = 0) => new Date(y, m, d, h, mi).toISOString();
+  const tot = T.dayTotals([{ at: iso(2026, 11, 6, 13, 0), ms: 10 * S }, { at: iso(2026, 11, 6, 15, 0), ms: 20 * S }, { at: iso(2026, 11, 5), ms: 5 * S }, { at: 'boh', ms: 9 }]);
+  assert.deepStrictEqual(tot, { '2026-12-06': 30 * S, '2026-12-05': 5 * S });
+
+  // mese: settimane da lunedì, giorni fuori mese segnati; dicembre 2026 inizia di martedì e ha 31 giorni
+  {
+    const m = T.calendarMonth(2026, 11, { '2026-12-06': 88 * MIN, '2026-11-30': 3 * MIN });
+    assert.strictEqual(m.weeks.length, 5);
+    m.weeks.forEach((w) => assert.strictEqual(w.length, 7));
+    const flat = m.weeks.flat();
+    assert.strictEqual(flat[0].date, '2026-11-30');
+    assert.strictEqual(flat[0].inMonth, false);
+    assert.strictEqual(flat[1].date, '2026-12-01');
+    assert.strictEqual(flat[1].inMonth, true);
+    assert.strictEqual(flat.filter((d) => d.inMonth).length, 31);
+    const d6 = flat.find((d) => d.date === '2026-12-06');
+    assert.deepStrictEqual([d6.day, d6.ms, d6.level], [6, 88 * MIN, 4]);
+    assert.strictEqual(flat.find((d) => d.date === '2026-11-30').ms, 3 * MIN); // anche fuori mese il dato c'è
+    assert.strictEqual(flat.find((d) => d.date === '2026-12-07').ms, 0);
+    assert.strictEqual(flat[flat.length - 1].date, '2027-01-03');
+    assert.strictEqual(m.title, 'dicembre 2026');
+    // febbraio 2027 (28 giorni, inizia di lunedì): 4 settimane
+    assert.strictEqual(T.calendarMonth(2027, 1, {}).weeks.length, 4);
+    // un mese che lo scavalla a sei settimane: maggio 2027 inizia di sabato
+    assert.strictEqual(T.calendarMonth(2027, 4, {}).weeks.length, 6);
+  }
+
+  // riepilogo del mese: solo i giorni di quel mese
+  {
+    const s = T.calendarStats({ '2026-12-06': 88 * MIN, '2026-12-05': 32 * MIN, '2026-11-30': 99 * MIN, '2027-01-01': 7 * MIN }, 2026, 11);
+    assert.deepStrictEqual([s.ms, s.days, s.avgMs], [120 * MIN, 2, 60 * MIN]);
+    assert.deepStrictEqual(s.best, { date: '2026-12-06', ms: 88 * MIN });
+    assert.deepStrictEqual(T.calendarStats({}, 2026, 11), { ms: 0, days: 0, avgMs: 0, best: null });
+  }
+}
+
+// --- tasso pesato nel tempo (weightedRate): tutte le prove contano, le recenti di più (dimezza ogni T.DECAY_HALF_LIFE prove della nota)
+{
+  const run = (k, bad) => T.cleanRunDetail({ score: 'W', mode: 'wait', percent: 50, stars: 1, bpm: null, at: new Date(Date.UTC(2026, 0, 1, 10, k)).toISOString(), fromBeat: 0, beatsPerBar: 2, settings: {}, events: [], log: [],
+    notes: [{ i: 0, beat: 0, midis: [60], status: bad ? 'late' : 'ok', offsetMs: bad ? 90 : 2, wrong: [] }] });
+  const rate = (pattern) => T.noteStats(pattern.map((b, k) => run(k, b)), 'W', 'wait').notes[0];
+  const always = rate(Array(40).fill(1)), never = rate(Array(40).fill(0));
+  assert.ok(Math.abs(always.weightedRate - 1) < 1e-9 && never.weightedRate === 0);
+  // 40 prove sbagliate e poi 5 giuste: nelle ultime 5 non c'è nessun errore, ma lo storico pesa ancora
+  const healed = rate([...Array(40).fill(1), ...Array(5).fill(0)]);
+  assert.strictEqual(healed.recentRate, 0);
+  const d = Math.pow(0.5, 1 / T.DECAY_HALF_LIFE), expect = (Math.pow(d, 5) - Math.pow(d, 45)) / (1 - Math.pow(d, 45));
+  assert.ok(Math.abs(healed.weightedRate - expect) < 1e-9, `atteso ${expect}, trovato ${healed.weightedRate}`);
+  assert.ok(healed.weightedRate > 0.5);
+  // l'inverso: 40 giuste e 5 sbagliate pesano meno di metà (non basta una serie per cancellare mesi buoni), ma più di 40+5 sbagliate lontane
+  const slipped = rate([...Array(40).fill(0), ...Array(5).fill(1)]);
+  assert.strictEqual(slipped.recentRate, 1);
+  assert.ok(slipped.weightedRate > 0.1 && slipped.weightedRate < 0.3);
+  // a metà vita una prova pesa la metà
+  assert.ok(Math.abs(Math.pow(d, T.DECAY_HALF_LIFE) - 0.5) < 1e-9);
+}
+
+// --- filtri delle colonne dell'elenco «Prove»: testo contenuto (senza maiuscole né accenti) o confronto numerico («>80», «<=60 %»)
+{
+  const m = T.columnMatch;
+  assert.ok(m('qualunque cosa', ''), 'filtro vuoto: tutto passa');
+  assert.ok(m('qualunque cosa', '   '));
+  assert.ok(m('Dinah · mano sinistra', 'DINAH'));
+  assert.ok(m('Dinah · mano sinistra', 'sinistra'));
+  assert.ok(!m('Dinah · mano sinistra', 'destra'));
+  assert.ok(m('Perché così', 'perche cosi'), 'senza accenti');
+  assert.ok(m('a tempo 60 (parziale)', 'parziale'));
+  assert.ok(m('6 dic 2026, 15:12', 'dic'));
+  // numerico: il primo numero seguito da % nel testo (o il primo numero) del campo
+  assert.ok(m('★★☆ 85%', '>80'));
+  assert.ok(m('★★☆ 85%', '>=85'));
+  assert.ok(!m('★★☆ 85%', '>85'));
+  assert.ok(m('★☆☆ 40%', '< 50 %'));
+  assert.ok(!m('★☆☆ 40%', '<=30'));
+  assert.ok(m('scartata (fermata o ricominciata) · 4 note · 25%', '<30'), 'conta la percentuale, non il numero di note');
+  assert.ok(!m('a tempo 60', '>80'), 'senza percentuale non c\'è nulla da confrontare');
+  assert.ok(m('85%', '85'), 'solo un numero: testo contenuto');
 }

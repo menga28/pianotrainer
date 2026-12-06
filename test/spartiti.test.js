@@ -22,6 +22,15 @@ const { mk } = require('./ausili.js');
   assert.throws(() => T.groupByCategory([{ name: 'y' }]), /y/);
 }
 
+// --- una sola lettura dello spartito: OSMD segue D.C./ritornelli e rilegge le battute già suonate, i passi si tengono fino al primo salto indietro
+{
+  assert.strictEqual(T.firstPassLength([0, 0, 1, 1, 2, 3]), 6, 'senza salti: tutti');
+  assert.strictEqual(T.firstPassLength([0, 0, 1, 2, 3, 0, 0, 1]), 5, 'D.C.: si ferma quando torna alla battuta 0');
+  assert.strictEqual(T.firstPassLength([0, 1, 2, 3, 2, 3, 4]), 4, 'ritornello a metà: si ferma al primo ritorno indietro');
+  assert.strictEqual(T.firstPassLength([]), 0);
+  assert.strictEqual(T.firstPassLength([5]), 1);
+}
+
 // --- file in spartiti/ e voci di SPARTITI (js/model/catalogo.js): battute complete, tempo coerente con la voce, una voce per rigo, categorie popolate
 {
   const fs = require('fs'), path = require('path');

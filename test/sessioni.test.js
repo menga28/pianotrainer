@@ -136,20 +136,38 @@ const { SRC, targets, mk, at } = require('./ausili.js');
   assert.strictEqual(T.CHORD_WINDOW_MS, 80);
   assert.deepStrictEqual([CH0, G0, E1], [0, 1, 2]);
 
-  // aspetta: mano destra e sinistra in qualsiasi ordine, l'accordo si completa con la terza nota
+  // aspetta: le note di un battito, di una mano o di due, valgono solo se arrivano tutte insieme (entro 80 ms l'una dall'altra, in qualsiasi ordine): non si passa avanti con una mano sola
   {
     const s = new T.WaitSession(tg);
     assert.strictEqual(s.press(E3, 0).type, 'partial');
     assert.strictEqual(s.press(C3, 10).type, 'partial');
-    assert.strictEqual(s.index, 0); // l'accordo non è finito
     const m = s.press(G4, 20);
-    assert.deepStrictEqual([m.type, m.index], ['ok', G0]); // la melodia vale da sola
+    assert.deepStrictEqual([m.type, m.index, m.missing], ['partial', G0, [G3]]); // la melodia da sola non vale: manca ancora il Sol3 dell'accordo
     assert.strictEqual(s.index, 0);
+    assert.deepStrictEqual([s.results[CH0].status, s.results[G0].status], ['pending', 'pending']);
     const c = s.press(G3, 30);
-    assert.deepStrictEqual([c.type, c.index], ['ok', CH0]);
-    assert.strictEqual(s.results[CH0].status, 'ok');
+    assert.strictEqual(c.type, 'ok');
+    assert.deepStrictEqual([s.results[CH0].status, s.results[G0].status], ['ok', 'ok']); // si completano insieme
     assert.strictEqual(s.index, 2); // si passa al battito dopo
     assert.strictEqual(s.press(C3, 40).type, 'wrong'); // il gruppo ora è solo E4: l'accordo del battito 2 non è ancora da suonare
+  }
+  // la melodia per prima, poi l'accordo
+  {
+    const s = new T.WaitSession(tg);
+    assert.deepStrictEqual([s.press(G4, 0).type, s.press(C3, 10).type, s.press(E3, 20).type], ['partial', 'partial', 'partial']);
+    assert.strictEqual(s.press(G3, 30).type, 'ok');
+    assert.strictEqual(s.index, 2);
+  }
+  // le due mani a più di 80 ms l'una dall'altra non contano insieme: la prima nota è caduta e va ripetuta
+  {
+    const s = new T.WaitSession(tg);
+    s.press(G4, 0);
+    s.press(C3, 200); s.press(E3, 210);
+    const late = s.press(G3, 220);
+    assert.deepStrictEqual([late.type, late.missing], ['partial', [G4]]);
+    assert.strictEqual(s.index, 0);
+    assert.strictEqual(s.press(G4, 230).type, 'ok'); // le tre note dell'accordo sono vicine: ora c'è anche la melodia
+    assert.strictEqual(s.index, 2);
   }
   // la finestra: la nota più vecchia di 80 ms non conta più (80 esatti sì)
   {
@@ -158,6 +176,7 @@ const { SRC, targets, mk, at } = require('./ausili.js');
     const late = s.press(G3, 120);
     assert.strictEqual(late.type, 'partial'); // C3 è caduta, restano E3 e G3
     assert.strictEqual(s.results[CH0].status, 'pending');
+    assert.strictEqual(s.press(G4, 125).type, 'partial'); // manca C3
     assert.strictEqual(s.press(C3, 130).type, 'ok'); // E3 è di 80 ms prima: ancora valida
   }
   // una nota estranea: errore, i progressi restano; `expected` elenca le note che mancano al gruppo
@@ -169,7 +188,8 @@ const { SRC, targets, mk, at } = require('./ausili.js');
     assert.deepStrictEqual(w.expected, [E3, G3, G4]);
     assert.deepStrictEqual(s.results[CH0].wrong, [62]);
     assert.strictEqual(s.press(E3, 20).type, 'partial');
-    assert.strictEqual(s.press(G3, 30).type, 'ok');
+    assert.strictEqual(s.press(G3, 30).type, 'partial');
+    assert.strictEqual(s.press(G4, 40).type, 'ok');
   }
   // senza istante (come nei test sopra) non c'è finestra; una nota sola segue la regola di sempre
   {
@@ -180,10 +200,17 @@ const { SRC, targets, mk, at } = require('./ausili.js');
     const s1 = new T.WaitSession(T.targetsOf(T.parseExercise('g4/q')));
     assert.deepStrictEqual(s1.press(60).expected, [67]);
   }
+  // una mano sola da suonare: l'altra è saltata e non si aspetta
+  {
+    const s = new T.WaitSession(tg, { hands: 'right' });
+    assert.strictEqual(s.press(G4, 0).type, 'ok');
+    const l = new T.WaitSession(tg, { hands: 'left' });
+    assert.deepStrictEqual([l.press(C3, 0).type, l.press(E3, 10).type, l.press(G3, 20).type], ['partial', 'partial', 'ok']);
+  }
   // un brano intero: ogni bersaglio conta una volta
   {
     const s = new T.WaitSession(tg);
-    tg.forEach((t, i) => t.midis.forEach((m, k) => s.press(m, i * 1000 + k)));
+    for (let n = 0; !s.finished; n++) T.focusOf(s.targets, s.results).forEach((i) => s.targets[i].midis.forEach((m, k) => s.press(m, n * 1000 + k)));
     assert.ok(s.finished);
     assert.strictEqual(T.summary(s).total, tg.length);
     assert.strictEqual(T.summary(s).ok, tg.length);
@@ -611,6 +638,7 @@ const { SRC, targets, mk, at } = require('./ausili.js');
     acc.add(run(d2, [N(0, true)], { mode: 'timed' }));                              // altra modalità: ignorata
     acc.add(run(d2, [N(0, true)], { score: 'Altro' }));                             // altro spartito: ignorato
     acc.add(run(d2, [{ ...N(0, true), status: 'pending' }]));                       // note non suonate: non contano
+    acc.add(run(d2, [N(0, false), N(1, false)], { discarded: 'stop' }));            // tentativo scartato (resettato a metà): non conta, né nel giorno né come riga
     const r = acc.result();
     assert.strictEqual(r.bars, 2);
     assert.deepStrictEqual(r.days.map((d) => d.day), [T.dayKey(d1), T.dayKey(d2)]); // in ordine di data
@@ -619,6 +647,22 @@ const { SRC, targets, mk, at } = require('./ausili.js');
     assert.deepStrictEqual(T.barMapAcc('Nessuno', 'wait').result(), { bars: 0, days: [] });
     // con n giorni più recenti
     assert.deepStrictEqual(acc.result(1).days.map((d) => d.day), [T.dayKey(d2)]);
+
+    // una riga per prova (runsResult): il miglioramento dentro lo stesso giorno si vede giro per giro; le prove senza note suonate non fanno riga
+    const runs = acc.runsResult();
+    assert.deepStrictEqual(runs.map((x) => x.at), [d1, d1b, d2], 'ordine di data, solo prove di questo spartito e modalità con note suonate');
+    assert.deepStrictEqual(runs[0].cells, [{ bar: 1, pct: 50, n: 2 }, { bar: 2, pct: 100, n: 2 }]);
+    assert.deepStrictEqual(runs[1].cells, [{ bar: 1, pct: 100, n: 2 }]);
+    assert.deepStrictEqual(runs[2].cells, [{ bar: 2, pct: 50, n: 2 }]);
+    assert.strictEqual(runs[0].day, T.dayKey(d1));
+    { const a = T.barMapAcc('Dinah · mano destra', 'wait'); a.add(run(d1, [N(0, true)], { id: 'abc' })); assert.strictEqual(a.runsResult()[0].id, 'abc', 'l\'id serve ad aprire la prova dalla mappa'); }
+    assert.deepStrictEqual(acc.runsResult(2).map((x) => x.at), [d1b, d2], 'le ultime n');
+    assert.strictEqual(runs[0].bars, undefined);
+    assert.deepStrictEqual(T.barMapAcc('Nessuno', 'wait').runsResult(), []);
+    // memoria limitata: si tengono solo le ultime BARMAP_RUNS_KEEP prove
+    const many = T.barMapAcc('Dinah · mano destra', 'wait');
+    for (let i = 0; i < T.BARMAP_RUNS_KEEP + 5; i++) many.add(run(`2026-12-01T10:${String(i % 60).padStart(2, '0')}:00Z`, [N(0, true)]));
+    assert.strictEqual(many.runsResult().length, T.BARMAP_RUNS_KEEP);
   }
 
   // massimo per spartito + mano (nel nome composto) + modalità + BPM: solo prove intere dello storico; a tempo il BPM deve coincidere, in «Aspetta» no
@@ -755,5 +799,84 @@ const { SRC, targets, mk, at } = require('./ausili.js');
     [0, null, undefined, NaN].forEach((v) => assert.strictEqual(T.cannotReach(s, 'timed', v), false, 'soglia ' + v));
     const none = new T.WaitSession(targets, { fromBeat: 1e9 });
     assert.strictEqual(T.cannotReach(none, 'wait', 100), false);
+  }
+}
+
+// --- perché una nota non è verde: T.problemOf (righe brevi da scrivere sopra la nota sullo spartito)
+{
+  const nm = (m) => 'n' + m;
+  const C3 = 48, E3 = 52, G3 = 55, G4 = 67;
+  const tg = [
+    { midi: C3, midis: [C3, E3, G3], chord: true, beat: 0, beats: 4, part: 'bass' },
+    { midi: G4, midis: [G4], chord: false, beat: 4, beats: 1, part: 'melody' },
+    { midi: G4, midis: [G4], chord: false, beat: 5, beats: 1, part: 'melody' },
+  ];
+  const mk3 = (o = {}) => new T.TimedSession(tg, { bpm: 60, startMs: 10000, tolMs: 100, holdFraction: 0.75, ...o });
+  const P = (s, i) => T.problemOf(s.targets[i], s.results[i], nm);
+  {
+    // a tempo, ancora da suonare o saltata: niente da dire
+    const s = mk3();
+    s.press(C3, 10000); s.press(E3, 10010); s.press(G3, 10020);
+    assert.deepStrictEqual(P(s, 0), []);
+    assert.deepStrictEqual(P(s, 1), []);
+    const sk = new T.TimedSession(tg, { bpm: 60, startMs: 10000, tolMs: 100, fromBeat: 5 });
+    assert.deepStrictEqual(P(sk, 0), []);
+  }
+  {
+    // accordo incompleto, scaduto: dice quali note mancano (anche la sola nota tenuta dall'accordo prima e non ribattuta)
+    const s = mk3();
+    s.press(C3, 10000); s.press(G3, 10010);
+    s.tick(12001);
+    assert.strictEqual(s.results[0].status, 'missed');
+    assert.deepStrictEqual(P(s, 0), ['manca n52']);
+    const s2 = mk3();
+    s2.press(G3, 10000);
+    s2.tick(12001);
+    assert.deepStrictEqual(P(s2, 0), ['mancano n48, n52']);
+  }
+  {
+    // nessuna nota: mancata; nota di un altro tasto: dice quale hai suonato
+    const s = mk3();
+    s.tick(12001);
+    assert.deepStrictEqual(P(s, 0), ['non suonata']);
+    const w = mk3();
+    assert.strictEqual(w.press(60, 10000).type, 'wrong');
+    assert.deepStrictEqual(P(w, 0), ['suonato n60']);
+    w.tick(12001);
+    assert.deepStrictEqual(P(w, 0), ['suonato n60', 'non suonata']);
+    const w2 = mk3();
+    w2.press(60, 10000); w2.press(61, 10005); w2.press(C3, 10010);
+    assert.deepStrictEqual(P(w2, 0), ['suonato n60, n61']);
+  }
+  {
+    // presto / tardi: di quanti ms
+    const e = mk3();
+    e.press(G4, 14000 - 190); // beat 4, 190 ms in anticipo
+    assert.strictEqual(e.results[1].status, 'early');
+    assert.deepStrictEqual(P(e, 1), ['presto', '190 ms']);
+    const l = mk3();
+    l.press(G4, 14000 + 130);
+    assert.deepStrictEqual(P(l, 1), ['tardi', '130 ms']);
+  }
+  {
+    // rilasciata troppo presto: quanto tenuta e quanto serviva (la semiminima a 60 bpm vuole 750 ms)
+    const s = mk3();
+    s.press(G4, 14000);
+    const r = s.release(G4, 14656);
+    assert.strictEqual(r.type, 'short');
+    assert.deepStrictEqual(P(s, 1), ['lasciata presto', '656 su 750 ms']);
+    // l'accordo lungo: stessi dati
+    const c = mk3();
+    c.press(C3, 10000); c.press(E3, 10010); c.press(G3, 10020);
+    c.release(E3, 10150);
+    assert.deepStrictEqual(P(c, 0), ['lasciata presto', '150 su 3000 ms']);
+  }
+  {
+    // «aspetta»: solo i tasti sbagliati (non ha tempi)
+    const w = new T.WaitSession(tg);
+    w.press(60, 0);
+    assert.deepStrictEqual(T.problemOf(w.targets[0], w.results[0], nm), ['suonato n60']);
+    // prova salvata: tenuta e durata non ci sono nel dettaglio, la riga dice solo che è stata lasciata presto (niente NaN)
+    assert.deepStrictEqual(T.problemOf(w.targets[0], { status: 'short', offsetMs: 2, wrong: [] }, nm), ['lasciata presto']);
   }
 }

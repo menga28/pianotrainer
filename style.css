@@ -95,16 +95,17 @@
   /* Conta e pallini restano fissi in alto a destra: la pagina scorre da sola dietro lo spartito e, dentro la scheda, uscirebbero dallo schermo. */
   #hud { position: fixed; top: 10px; right: 14px; z-index: 30; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; max-width: calc(100vw - 28px); padding: 8px 10px; border: 1px solid var(--line); border-radius: 20px; background: rgba(255,255,255,.94); box-shadow: 0 4px 18px rgba(16,24,40,.2); pointer-events: none; }
   #hud:not(:has(> :not([hidden]))) { display: none; }
+  #hud #hudstop { pointer-events: auto; min-height: 44px; padding: 0 16px; }
   #countdown.via { font-size: 1.5rem; }
   #bestbadge { flex: none; display: grid; justify-items: center; gap: 2px; padding: 4px 12px; border-radius: 14px; border: 2px solid var(--line); font-variant-numeric: tabular-nums; line-height: 1.1; }
   #bestbadge[hidden] { display: none; }
   #bestbadge small { font-size: .75rem; color: var(--muted); font-weight: 600; }
   #bestbadge b { font-size: 1.7rem; font-weight: 800; letter-spacing: -.02em; }
   #bestbadge.new { border-color: #f5b301; }
-  #lapbadge, #tentbadge { flex: none; display: grid; justify-items: center; gap: 2px; padding: 4px 12px; border-radius: 14px; border: 2px solid var(--ink); font-variant-numeric: tabular-nums; line-height: 1.1; }
-  #lapbadge[hidden], #tentbadge[hidden] { display: none; }
-  #lapbadge small, #tentbadge small { font-size: .75rem; color: var(--muted); font-weight: 600; }
-  #lapbadge b, #tentbadge b { font-size: 1.7rem; font-weight: 800; letter-spacing: -.02em; }
+  #lapbadge, #tentbadge, #revbadge { flex: none; display: grid; justify-items: center; gap: 2px; padding: 4px 12px; border-radius: 14px; border: 2px solid var(--ink); font-variant-numeric: tabular-nums; line-height: 1.1; }
+  #lapbadge[hidden], #tentbadge[hidden], #revbadge[hidden] { display: none; }
+  #lapbadge small, #tentbadge small, #revbadge small { font-size: .75rem; color: var(--muted); font-weight: 600; }
+  #lapbadge b, #tentbadge b, #revbadge b { font-size: 1.7rem; font-weight: 800; letter-spacing: -.02em; }
   #lapbadge i { font-style: normal; font-size: .8rem; color: #f5b301; letter-spacing: 1px; }
   .statusrow #status { flex: 1 1 200px; }
   #result, #lastresult { display: flex; align-items: center; gap: 6px 18px; flex-wrap: wrap; margin-top: 14px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
@@ -218,6 +219,10 @@
   .runsbar select { font-size: 16px; min-height: 44px; width: auto; }
   .runsbar .lastmeta { margin: 0; }
   .chartopt { margin: 0 0 6px; }
+  .barmapopt { display: flex; flex-wrap: wrap; gap: 0 16px; margin-top: 22px; }
+  .runsfilters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 12px; align-items: end; margin: 0 0 10px; }
+  .runsfilters label { display: flex; flex-direction: column; gap: 4px; font-size: .8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .runsfilters input { font-size: 16px; text-transform: none; letter-spacing: 0; font-weight: 500; }
   .chartopt select { font-size: 16px; min-height: 44px; width: auto; }
   table.lr tr.pick { cursor: pointer; }
   table.lr tr.pick:hover td { background: #f6f7f9; }
@@ -233,6 +238,9 @@
   table.lr tr.pick:hover td.act { background: #f6f7f9; } table.lr tr.pick.sel td.act { background: #eef3ff; }
   .rowbtn { min-height: 44px; min-width: 44px; padding: 0 12px; margin-left: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-weight: 400; cursor: pointer; }
   .rowbtn.sure { border-color: var(--ink); background: var(--ink); color: #fff; font-weight: 600; }
+  .barrun { cursor: pointer; }
+  .barrun:hover rect { stroke: var(--ink); stroke-width: 1; }
+  .barrun:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
   .rowbtn:disabled { opacity: .45; cursor: default; }
   .rowbtn:focus-visible { outline: 2px solid var(--cur); outline-offset: 1px; }
   #lastdetail { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
@@ -250,7 +258,42 @@
   .guide kbd { font: inherit; font-size: .85em; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: #fff; white-space: nowrap; }
   .guide .dot { display: inline-block; width: .8em; height: .8em; border-radius: 50%; vertical-align: -1px; margin-right: 4px; }
   .tabbar { display: flex; gap: 6px; margin-bottom: 16px; }
-  .tabs { display: flex; flex: 1; min-width: 0; gap: 6px; }
+  .tabs { display: flex; flex: 1; flex-wrap: wrap; min-width: 0; gap: 6px; }
+  .tabs #tabbtn-guida { margin-left: auto; }
+  /* Ripasso */
+  .revh { margin: 0 0 6px; font-size: 1.05rem; }
+  .revlist { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 10px; }
+  .revlist > li { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: #fff; }
+  .revlist > li b { font-size: .98rem; }
+  .revlist > li small { display: block; color: var(--muted); margin-top: 3px; }
+  .revlist li ul { margin: 6px 0 0; padding-left: 20px; }
+  .reviewbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; padding: 8px 12px; border: 2px solid var(--ink); border-radius: 12px; background: #fff; }
+  .reviewbar[hidden] { display: none; }
+  .reviewbar #reviewtext { flex: 1 1 260px; font-weight: 600; }
+  .reviewbar .reviewbtns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .reviewbar button { min-height: 44px; }
+  /* Calendario: l'intensità è un azzurro scuro (--cal), non uno dei colori dei tempi */
+  .calhead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .calhead h2 { flex: 1; margin: 0; text-align: center; font-size: 1.05rem; text-transform: capitalize; }
+  .calhead button { min-width: 44px; min-height: 44px; }
+  .calsum { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 0 0 12px; color: var(--muted); font-size: .9rem; }
+  .calsum b { color: var(--text); font-size: 1.05rem; }
+  .calgrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .calgrid .wd { text-align: center; font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 2px 0 4px; }
+  .calgrid .day { display: flex; flex-direction: column; align-items: center; justify-content: space-between; min-height: 56px; padding: 4px 2px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--text); font: inherit; font-size: .8rem; cursor: pointer; }
+  .calgrid .day .n { font-weight: 600; }
+  .calgrid .day .m { font-size: .72rem; min-height: 1em; }
+  .calgrid .day.out { opacity: .45; }
+  .calgrid .day.l1 { background: rgba(14, 116, 144, .14); }
+  .calgrid .day.l2 { background: rgba(14, 116, 144, .32); }
+  .calgrid .day.l3 { background: rgba(14, 116, 144, .56); color: #fff; }
+  .calgrid .day.l4 { background: rgba(14, 116, 144, .86); color: #fff; }
+  .calgrid .day.today { outline: 2px solid var(--ink); outline-offset: -2px; }
+  .calgrid .day[aria-pressed=true] { box-shadow: 0 0 0 3px var(--ink); }
+  .caldetail { margin-top: 14px; }
+  .caldetail h3 { margin: 0 0 6px; font-size: .95rem; }
+  .caldetail ul { margin: 4px 0 10px; padding-left: 20px; }
+  .caldetail li { margin: 2px 0; overflow-wrap: anywhere; }
   .tabbar .tabadd { flex: none; width: 44px; padding: 0; font-size: 1.6rem; line-height: 1; background: #fff; color: var(--text); border-color: var(--line); }
   .importpanel[hidden], .importprobs[hidden], #importform[hidden], #scoreown[hidden], #importhint[hidden] { display: none; }
   .importpanel h2 { margin: 0 0 8px; font-size: .8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
@@ -434,7 +477,7 @@
     details.sec > summary:has(.infotoggle) .legend.notes { order: 3; flex-basis: 100%; margin-left: 0; }
     dl.inforows { grid-template-columns: minmax(0, 1fr); gap: 0; }
     dl.inforows dd { margin-bottom: 10px; }
-    .tabs button { flex: 1; padding: 0 12px; }
+    .tabs button { flex: 1 1 auto; padding: 0 12px; }
     .setmain, .setpanels { grid-template-columns: minmax(0, 1fr); }
     .ctrlmain button { flex: 1 1 0; padding: 0 12px; min-width: 0; }
     .ctrlmain #go { flex: 1 1 100%; }
@@ -448,9 +491,9 @@
     #hud { gap: 6px; padding: 6px 8px; top: 6px; right: 8px; max-width: calc(100vw - 16px); }
     #hud #beats { gap: 6px; }
     #hud #countdown { min-width: 52px; height: 52px; font-size: 1.8rem; }
-    #hud #lapbadge, #hud #bestbadge, #hud #tentbadge { padding: 2px 8px; }
+    #hud #lapbadge, #hud #bestbadge, #hud #tentbadge, #hud #revbadge { padding: 2px 8px; }
     #hud #bestbadge b { font-size: 1.4rem; }
-    #hud #lapbadge b, #hud #tentbadge b { font-size: 1.4rem; }
+    #hud #lapbadge b, #hud #tentbadge b, #hud #revbadge b { font-size: 1.4rem; }
   }
 
   /* Suggerimenti nostri (js/view/suggerimenti.js): scuri, compaiono in fretta con una piccola scivolata verso la freccia. Colore neutro: nessun significato di tempo. */

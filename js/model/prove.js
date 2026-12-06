@@ -56,6 +56,7 @@ async function saveRun(g, at, discarded) {
   const run = T.cleanRunDetail({
     score: T.scoreKey(ex.name, session.hands), hands: session.hands, mode, percent: g.percent, stars: g.stars, bpm: mode === 'timed' ? Math.round(60000 / session.beatMs) : null, at,
     fromBeat: session.fromBeat, beatsPerBar: ex.beatsPerBar,
+    //TODO: «Nota tenuta» (#hold) non è salvata nel dettaglio della prova (come tolMs): prove con tenuta diversa hanno lo stesso record e lo stesso grafico; servirebbe un campo in cleanRunDetail (trainer/progressi.js) e nel dettaglio mostrato
     settings: { tolMs: Number($('tol').value), calibMs: Number($('calib').value), outLatMs: runOutLat === null ? undefined : r1(runOutLat), countBeats: Math.floor(Number($('countn').value)) || 4, metro: $('metro').checked, sound: $('sound').checked },
     notes: T.runNotes(session),
     events: runEvents.map((e) => ({ ...e, t: r1(e.t - base), offsetMs: e.offsetMs === undefined ? undefined : r1(e.offsetMs) })),

@@ -11,9 +11,9 @@ function saveSettings() {
   if (restoring) return;
   const open = {};
   sections().forEach((d) => { open[sectionName(d)] = d.open; });
-  const data = { exercise: SPARTITI[Number($('exercise').value)].name, mode: $('mode').value, bpm: Number($('bpm').value), tol: Number($('tol').value), calib: Number($('calib').value), count: Number($('countn').value), plays: $('plays').value, siteVol: Number($('sitevol').value), hands: $('hands').value,
+  const data = { exercise: SPARTITI[Number($('exercise').value)].name, mode: $('mode').value, bpm: Number($('bpm').value), tol: Number($('tol').value), hold: Number($('hold').value), calib: Number($('calib').value), count: Number($('countn').value), plays: $('plays').value, siteVol: Number($('sitevol').value), hands: $('hands').value,
     metro: $('metro').checked, sound: $('sound').checked, guide: $('guide').checked, keys: Number($('keys').value), tab, topic, open,
-    loop: $('loop').checked, loopGap: Math.floor(Number($('loopgap').value)), info: infoOn(), weak: weakOn(), goalRuns: Number($('goalruns').value), goalPercent: Number($('goalpct').value), autoRestart: $('autorestart').checked, autoPct: Number($('autopct').value), metroBpm: mfBpm(), metroBeats: mfBeats() };
+    loop: $('loop').checked, loopGap: Math.floor(Number($('loopgap').value)), info: infoOn(), weak: weakOn(), goalRuns: Number($('goalruns').value), goalPercent: Number($('goalpct').value), autoRestart: $('autorestart').checked, autoStart: $('autostart').checked, autoPct: Number($('autopct').value), metroBpm: mfBpm(), metroBeats: mfBeats() };
   // l'intervallo vale per lo spartito caricato: mentre ne carica un altro non si salva quello vecchio
   if (ex && ex.name === SPARTITI[Number($('exercise').value)].name) { data.fromBar = fromBar; data.toBar = toBar; }
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) { storageProblem('Impostazioni non salvate', e); }
@@ -27,6 +27,7 @@ function restoreSettings() {
   if (i >= 0) $('exercise').value = String(i);
   if (c.mode) $('mode').value = c.mode;
   if (c.tol !== undefined) { $('tol').value = c.tol; $('tolv').textContent = c.tol; }
+  if (c.hold !== undefined) { $('hold').value = c.hold; $('holdv').textContent = c.hold; }
   if (c.calib !== undefined) $('calib').value = c.calib;
   if (c.count !== undefined) $('countn').value = c.count;
   if (c.plays) $('plays').value = c.plays;
@@ -35,6 +36,7 @@ function restoreSettings() {
   ['metro', 'sound', 'guide', 'loop'].forEach((k) => { if (c[k] !== undefined) $(k).checked = c[k]; });
   if (c.loopGap !== undefined) $('loopgap').value = c.loopGap;
   $('gapbox').hidden = !$('loop').checked;
+  if (c.autoStart !== undefined) $('autostart').checked = c.autoStart;
   if (c.autoRestart !== undefined) $('autorestart').checked = c.autoRestart;
   if (c.autoPct !== undefined) $('autopct').value = c.autoPct;
   syncAutoRestart();

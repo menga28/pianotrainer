@@ -19,6 +19,7 @@ async function loadExercise() {
   const entry = SPARTITI[Number($('exercise').value)];
   $('scoretitle').textContent = entry.name; $('scoretitle').title = `${entry.category} · ${entry.name}`;
   scoreAsk = false; syncOwnBox();
+  reviewExit(false);
   stop();
   if (entry.xml) {
     targets = [];

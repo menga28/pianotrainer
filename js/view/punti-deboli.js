@@ -1,5 +1,5 @@
 // ---------- Punti deboli: segni sopra lo spartito dove sbagli di solito
-// Decisione: le note da segnare le sceglie T.weakSpots (ultime 5 prove con dettaglio di questo spartito, mano e modalità scelti: stessi dati di «Dove sbagli di più»); il segno è un riquadro tratteggiato ciano (non è un colore dei tempi) dietro la nota, con il perché nel suggerimento al passaggio del mouse. Non cambia lo spartito né la prova.
+// Decisione: le note da segnare le sceglie T.weakSpots (tutte le prove con dettaglio di questo spartito, con più peso alle recenti, mano e modalità scelti: stessi dati di «Dove sbagli di più»); il segno è un riquadro tratteggiato ciano (non è un colore dei tempi) dietro la nota, con il perché nel suggerimento al passaggio del mouse. Non cambia lo spartito né la prova.
 //TODO: segni non provati in un browser (nemmeno headless); niente sigle scritte accanto alla nota (solo il suggerimento «title»: sul telefono non c'è passaggio del mouse e l'elenco «Dove sbagli di più» resta l'unico dettaglio); con più note vicine i riquadri possono sovrapporsi
 const WEAK_COLOR = '#0e7490', WEAK_KIND_IT = { late: 'in ritardo', early: 'in anticipo', short: 'rilasciata troppo presto', missed: 'mancata', wrong: 'tasto sbagliato' };
 let vfPos = new Map(), weakMarkSeq = 0;
@@ -27,13 +27,13 @@ function paintWeak(st) {
     el.setAttribute('class', 'weakmark'); el.setAttribute('x', b.x - 15); el.setAttribute('y', b.top - 14); el.setAttribute('width', 30); el.setAttribute('height', b.bottom - b.top + 28); el.setAttribute('rx', 8);
     el.setAttribute('fill', WEAK_COLOR); el.setAttribute('fill-opacity', '.12'); el.setAttribute('stroke', WEAK_COLOR); el.setAttribute('stroke-width', '2'); el.setAttribute('stroke-dasharray', '5 3');
     const tip = document.createElementNS(NS, 'title');
-    tip.textContent = `${sp.midis.map((m) => T.noteName(m)).join('+')}: sbagliata ${Math.round(sp.rate * sp.runs)} ${Math.round(sp.rate * sp.runs) === 1 ? 'volta' : 'volte'} su ${sp.runs} (ultime prove); soprattutto ${WEAK_KIND_IT[sp.kind]}${sp.swap ? ', suoni ' + T.noteName(sp.swap) : ''}`;
+    tip.textContent = `${sp.midis.map((m) => T.noteName(m)).join('+')}: sbagliata ${sp.errors} ${sp.errors === 1 ? 'volta' : 'volte'} su ${sp.runs} prove (più peso alle recenti); soprattutto ${WEAK_KIND_IT[sp.kind]}${sp.swap ? ', suoni ' + T.noteName(sp.swap) : ''}`;
     el.appendChild(tip);
     svg.insertBefore(el, svg.firstChild);
     drawn++;
   });
   hint.textContent = !st.runs ? `Punti deboli (${where}): nessuna prova con dettaglio, dopo qualche prova qui vedi segnate le note su cui sbagli.`
-    : drawn ? `Punti deboli (${where}): ${drawn} ${drawn === 1 ? 'nota segnata' : 'note segnate'} dalle ultime ${T.RECENT_RUNS} prove (passa il mouse sul riquadro per il dettaglio).`
+    : drawn ? `Punti deboli (${where}): ${drawn} ${drawn === 1 ? 'nota segnata' : 'note segnate'} da tutte le prove, con più peso alle recenti (passa il mouse sul riquadro per il dettaglio).`
     : `Punti deboli (${where}): nessuna nota da segnare (servono almeno 3 prove e il 40% di errori recenti sulla stessa nota).`;
 }
 // A ogni disegno dello spartito VexFlow (riscritto da capo) rimette i segni dalle statistiche già calcolate, senza rileggere l'archivio.

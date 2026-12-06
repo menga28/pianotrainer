@@ -137,12 +137,13 @@ async function renderWeak() {
   p('Clic su una riga: la evidenzia sullo spartito (riquadro dorato). Ctrl+clic ne aggiunge o toglie una, Maiusc+clic seleziona un intervallo, con il mouse puoi anche trascinare sulle righe; Esc toglie la selezione.', 'weakline lastmeta');
   p('Andamento: ultime 5 prove contro le precedenti (servono almeno 3 e 3). Scarto medio: positivo = in ritardo.', 'weakline lastmeta');
 }
-// Mappa battuta × giorno (T.barMapAcc): una riga per giorno (gli ultimi BARMAP_DAYS), una colonna per battuta, più scuro = più note giuste; vuoto = battuta non suonata quel giorno. Colore della mano scelta (come nel grafico); non usa i colori a tempo.
-//TODO: non provata a fondo in un browser vero (solo Chromium headless); con molte battute (brani lunghi) le colonne diventano strette e non c'è scorrimento orizzontale; unisce prove a BPM diversi come «Dove sbagli di più»
+// Mappa delle battute (T.barMapAcc): una colonna per battuta, più scuro = più note giuste; vuoto = battuta non suonata. Due viste (#barmapview): una riga per prova (le ultime 25, 50, 100 o 200 a scelta in #barmapn, il default 25: mostra il miglioramento giro per giro dentro la stessa sessione)
+// o una riga per giorno (gli ultimi BARMAP_DAYS, tutte le prove del giorno insieme). Colore della mano scelta (come nel grafico); non usa i colori a tempo.
+//TODO: non provata a fondo in un browser vero (solo Chromium headless); con molte battute (brani lunghi) le colonne diventano strette e non c'è scorrimento orizzontale; unisce prove a BPM diversi come «Dove sbagli di più»; la vista per prova non dice BPM né tenuta di ogni prova
 const BARMAP_DAYS = 14;
 let barMapSeq = 0, barMapCache = new Map(), barMapVersion = 0;
 async function renderBarMap() {
-  const seq = ++barMapSeq, box = $('barmap'), name = curKey(), m = $('mode').value, hands = T.splitScoreKey(name).hands;
+  const seq = ++barMapSeq, box = $('barmap'), name = curKey(), m = $('mode').value, hands = T.splitScoreKey(name).hands, byRun = $('barmapview').value === 'runs';
   if (barMapVersion !== RunDB.version) { barMapCache.clear(); barMapVersion = RunDB.version; }
   const key = `${name}|${m}`;
   let res = barMapCache.get(key);
@@ -150,29 +151,42 @@ async function renderBarMap() {
     if (!res) {
       const acc = T.barMapAcc(name, m);
       await RunDB.scan(name, m, acc.add);
-      res = acc.result(BARMAP_DAYS);
+      res = { days: acc.result(BARMAP_DAYS), runs: acc.runsResult() };
       barMapCache.set(key, res);
     }
-  } catch (e) { console.error('[RUNS] mappa per battuta non calcolata', e.message, e.stack); if (seq === barMapSeq) box.innerHTML = ''; return; }
+  } catch (e) { console.error('[RUNS] mappa per battuta non calcolata', e.message, e.stack); if (seq === barMapSeq) { box.innerHTML = ''; $('barmapopt').hidden = true; } return; }
   if (seq !== barMapSeq) return;
-  if (!res.days.length || !res.bars) { box.innerHTML = ''; return; }
-  const W = Math.min(700, Math.max(300, $('chart').clientWidth || 640)), L = 48, T0 = 22, rowH = 24, n = res.bars;
-  const cw = Math.min(44, (W - L - 4) / n), H = T0 + res.days.length * rowH + 4, ink = HAND_INK[hands];
-  const fmt = (day) => day.slice(8, 10) + '/' + day.slice(5, 7);
+  const n = res.days.bars, lines = byRun ? res.runs.slice(-Number($('barmapn').value)) : res.days.days;
+  $('barmapopt').hidden = !res.runs.length || !n; $('barmapnbox').hidden = !byRun;
+  if (!lines.length || !n) { box.innerHTML = ''; return; }
+  const pad = (x) => String(x).padStart(2, '0'), fmt = (day) => day.slice(8, 10) + '/' + day.slice(5, 7);
+  const label = (d) => byRun ? `${fmt(d.day)} ${pad(new Date(d.at).getHours())}:${pad(new Date(d.at).getMinutes())}` : fmt(d.day);
+  const W = Math.min(700, Math.max(300, $('chart').clientWidth || 640)), L = byRun ? 84 : 48, T0 = 22, rowH = byRun ? 20 : 24;
+  const cw = Math.min(44, (W - L - 4) / n), H = T0 + lines.length * rowH + 4, ink = HAND_INK[hands];
   const step = cw >= 18 ? 1 : cw >= 10 ? 2 : 5;
   const head = Array.from({ length: n }, (_, i) => ((i + 1) % step === 0 || i === 0) ? `<text x="${L + i * cw + cw / 2}" y="14" text-anchor="middle">${i + 1}</text>` : '').join('');
-  const rows = res.days.map((d, r) => {
+  const rows = lines.map((d, r) => {
     const y = T0 + r * rowH, byBar = new Map(d.cells.map((c) => [c.bar, c]));
     const cells = Array.from({ length: n }, (_, i) => {
       const c = byBar.get(i + 1), x = L + i * cw;
-      if (!c) return `<rect x="${x + 1}" y="${y + 1}" width="${cw - 2}" height="${rowH - 2}" rx="3" fill="#f3f4f6"><title>Battuta ${i + 1}, ${fmt(d.day)}: non suonata</title></rect>`;
+      if (!c) return `<rect x="${x + 1}" y="${y + 1}" width="${cw - 2}" height="${rowH - 2}" rx="3" fill="#f3f4f6"><title>Battuta ${i + 1}, ${label(d)}: non suonata</title></rect>`;
       const op = (0.12 + 0.88 * c.pct / 100).toFixed(2), txt = cw >= 26 ? `<text x="${x + cw / 2}" y="${y + rowH / 2 + 4}" text-anchor="middle" style="fill:${c.pct >= 55 ? '#fff' : 'var(--ink)'};font-weight:600">${c.pct}</text>` : '';
-      return `<rect x="${x + 1}" y="${y + 1}" width="${cw - 2}" height="${rowH - 2}" rx="3" fill="${ink}" fill-opacity="${op}"><title>Battuta ${i + 1}, ${fmt(d.day)}: ${c.pct}% di note giuste su ${c.n}</title></rect>${txt}`;
+      return `<rect x="${x + 1}" y="${y + 1}" width="${cw - 2}" height="${rowH - 2}" rx="3" fill="${ink}" fill-opacity="${op}"><title>Battuta ${i + 1}, ${label(d)}: ${c.pct}% di note giuste su ${c.n}</title></rect>${txt}`;
     }).join('');
-    return `<text x="${L - 8}" y="${y + rowH / 2 + 4}" text-anchor="end">${fmt(d.day)}</text>${cells}`;
+    // una riga più marcata dove cambia il giorno (vista per prova)
+    const newDay = byRun && r > 0 && lines[r - 1].day !== d.day ? `<line x1="0" x2="${W}" y1="${y}" y2="${y}" stroke="#b8bcc6" stroke-dasharray="3 3"/>` : '';
+    const open = byRun && d.id ? ` class="barrun" data-id="${d.id}" role="button" tabindex="0" aria-label="Mostra sullo spartito la prova del ${label(d)}"` : '';
+    return `${newDay}<g${open}><text x="${L - 8}" y="${y + rowH / 2 + 4}" text-anchor="end">${label(d)}</text>${cells}</g>`;
   }).join('');
-  box.innerHTML = `<h3 class="weaktitle" style="margin-top:16px">Battuta per battuta nel tempo</h3><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Note giuste per battuta negli ultimi ${res.days.length} giorni di prova, ${HAND_IT[hands]}" style="width:100%;height:auto;font-size:11px">${head}${rows}</svg>`
-    + `<p class="weakline lastmeta">Una riga per giorno, una colonna per battuta (${HAND_IT[hands]}, «${m === 'timed' ? 'a tempo' : 'aspetta'}»): più scuro = più note giuste, il numero è la percentuale. Grigio chiaro = battuta non suonata quel giorno. Entrano anche i giri di ripetizione su poche battute.</p>`;
+  const what = byRun ? `le ultime ${lines.length} prove${res.runs.length > lines.length ? ' su ' + res.runs.length : ''}` : `gli ultimi ${lines.length} giorni di prova`;
+  box.innerHTML = `<h3 class="weaktitle" style="margin-top:16px">Battuta per battuta nel tempo</h3><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Note giuste per battuta, ${what}, ${HAND_IT[hands]}" style="width:100%;height:auto;font-size:11px">${head}${rows}</svg>`
+    + `<p class="weakline lastmeta">${byRun ? `Una riga per prova o giro (${what}; le più recenti in basso, una linea tratteggiata dove cambia il giorno)` : 'Una riga per giorno (tutte le prove del giorno insieme)'}, una colonna per battuta (${HAND_IT[hands]}, «${m === 'timed' ? 'a tempo' : 'aspetta'}»): più scuro = più note giuste, il numero è la percentuale. Grigio chiaro = battuta non suonata. I tentativi scartati (resettati a metà) non compaiono.${byRun ? ' Clic su una riga: la prova si apre sullo spartito.' : ''} Entrano anche i giri di ripetizione su poche battute.</p>`;
+}
+// Clic (o Invio) su una riga della vista per prova: la prova si apre sullo spartito
+{
+  const box = $('barmap'), open = (e) => { const g = e.target.closest && e.target.closest('.barrun'); if (g) showRunOnScore(g.dataset.id); };
+  box.addEventListener('click', open);
+  box.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(e); } });
 }
 $('runsfilter').onchange = () => { runsPage = 0; renderRuns(); };
 

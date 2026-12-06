@@ -86,17 +86,20 @@ $('gototeoria').onclick = (e) => { e.preventDefault(); showTab('teoria'); showTo
 $('exercise').onchange = () => { $('hands').value = SPARTITI[Number($('exercise').value)].hands || 'both'; loadExercise(); };
 $('exercise').addEventListener('change', () => { $('scoremsg').textContent = ''; renderProgress(); renderWeak(); renderRuns(); });
 ['goalruns', 'goalpct', 'chartrange'].forEach((id) => $(id).addEventListener('change', () => renderProgress()));
+['barmapview', 'barmapn'].forEach((id) => $(id).addEventListener('change', () => renderBarMap()));
 // Il grafico è disegnato alla larghezza della sezione (testi sempre leggibili): si rifà se la finestra cambia o la sezione si apre.
 let progTimer = 0;
 let layoutTimer = 0;
 addEventListener('resize', () => { clearTimeout(progTimer); progTimer = setTimeout(renderProgress, 150); clearTimeout(layoutTimer); layoutTimer = setTimeout(() => relayoutScore(), 300); });
 $('progcard').addEventListener('toggle', () => { if ($('progcard').open) renderProgress(); });
 $('metro').onchange = applyMetro;
-$('mode').onchange = () => { stop(); renderScore(); setStatus(idleStatus()); renderWeak(); };
-$('hands').onchange = () => { stop(); osmdPainted = []; renderScore(); setStatus(idleStatus()); renderProgress(); renderWeak(); renderRuns(); };
+$('mode').onchange = () => { reviewExit(); stop(); renderScore(); setStatus(idleStatus()); renderWeak(); };
+$('hands').onchange = () => { reviewExit(); stop(); osmdPainted = []; renderScore(); setStatus(idleStatus()); renderProgress(); renderWeak(); renderRuns(); };
+$('autostart').onchange = () => { if (!running) setStatus(idleStatus()); };
 $('autorestart').onchange = () => { syncAutoRestart(); showAttempt(); };
 $('autopct').oninput = () => showAttempt();
 $('tol').oninput = () => { $('tolv').textContent = $('tol').value; };
+$('hold').oninput = () => { $('holdv').textContent = $('hold').value; };
 $('sitevol').oninput = () => { $('sitevolv').textContent = $('sitevol').value; if (siteBus) siteBus.gain.value = siteVolume(); };
 //TODO: in modalità a tempo l'AudioContext parte solo dopo un gesto; con la sola pianola (nessun clic né tasto PC) `start` ora lo dice in pagina (dopo 1,5 s) invece di partire muto; non provato con la Q49 vera
 addEventListener('pointerdown', () => ensureAudio(), { once: true });
@@ -109,7 +112,7 @@ function resumeBlocked(e) {
 }
 addEventListener('pointerup', resumeBlocked);
 addEventListener('keydown', resumeBlocked);
-$('stop').onclick = () => { stop(); renderScore(); setStatus('Fermato. ' + idleStatus()); };
+$('stop').onclick = $('hudstop').onclick = () => { reviewExit(); stop(); renderScore(); setStatus('Fermato. ' + idleStatus()); };
 $('go').onclick = start;
 $('listen').onclick = listen;
 addEventListener('keydown', (e) => {

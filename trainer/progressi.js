@@ -184,31 +184,57 @@
   // Totali: kinds (missed, late, early, short, wrong = tasti sbagliati), common = il tipo più frequente (a pari merito l'ordine di ERROR_KINDS), pairs = scambi nota attesa → suonata (solo note singole), bars = battute dalla più sbagliata.
   const ERROR_KINDS = ['missed', 'late', 'early', 'short', 'wrong'];
   const RECENT_RUNS = 5, TREND_MIN = 3, TREND_DELTA = 0.2;
+  // Tasso pesato nel tempo (weightedRate, per il Ripasso): ogni prova della nota conta, ma di meno quanto più è lontana (dimezza ogni DECAY_HALF_LIFE prove di quella nota). Con centinaia di prove le ultime 5 da sole sono troppo poche e rumorose.
+  const DECAY_HALF_LIFE = 30, DECAY = Math.pow(0.5, 1 / DECAY_HALF_LIFE);
   // Lo stesso calcolo una prova alla volta: add(prova) in ordine di data (dalla più vecchia), result() quando si vuole (anche tra un add e l'altro). Non tiene le prove: per nota solo contatori e le ultime RECENT_RUNS prove,
   // così con migliaia di prove la memoria resta quella delle note. Le prove di altri spartiti o modalità e quelle senza note sono ignorate.
+  // I tentativi scartati (resettati a metà, `discarded`) non entrano: sono prove interrotte con pochissime note e sporcherebbero la mappa di zeri.
   // Mappa battuta × giorno: per ogni giorno e battuta, % di note giuste (ok e nessun tasto sbagliato) su tutte le prove di quel giorno che l'hanno suonata, accumulata una prova alla volta (come noteStatsAcc).
   // Le note non suonate (pending) non contano; un giro su poche battute riempie solo quelle. result(last): i `last` giorni più recenti (tutti se omesso), in ordine di data; cells in ordine di battuta.
+  // runsResult(last): la stessa mappa con una riga per prova (le ultime `last`, in ordine di data; ne tiene al massimo BARMAP_RUNS_KEEP), per vedere il miglioramento giro per giro dentro lo stesso giorno.
+  const BARMAP_RUNS_KEEP = 200;
   function barMapAcc(score, mode) {
-    const days = new Map();
+    const days = new Map(), runs = [];
     let bars = 0;
     function add(run) {
-      if (!run || run.score !== score || (mode && run.mode !== mode) || !Array.isArray(run.notes)) return;
+      if (!run || run.discarded || run.score !== score || (mode && run.mode !== mode) || !Array.isArray(run.notes)) return;
       const day = dayKey(run.at);
-      const cells = days.get(day) || days.set(day, new Map()).get(day);
+      const cells = days.get(day) || days.set(day, new Map()).get(day), mine = new Map();
       for (const n of run.notes) {
         if (n.status === 'pending') continue;
-        const bar = Math.floor(n.beat / run.beatsPerBar) + 1;
-        const c = cells.get(bar) || cells.set(bar, { ok: 0, n: 0 }).get(bar);
-        c.n++; c.ok += n.status === 'ok' && !n.wrong.length ? 1 : 0;
+        const bar = Math.floor(n.beat / run.beatsPerBar) + 1, good = n.status === 'ok' && !n.wrong.length ? 1 : 0;
+        for (const m of [cells, mine]) {
+          const c = m.get(bar) || m.set(bar, { ok: 0, n: 0 }).get(bar);
+          c.n++; c.ok += good;
+        }
         bars = Math.max(bars, bar);
       }
+      if (!mine.size) return;
+      runs.push({ id: run.id, at: run.at, day, cells: [...mine].sort((x, y) => x[0] - y[0]).map(([bar, c]) => ({ bar, pct: Math.round((100 * c.ok) / c.n), n: c.n })) });
+      if (runs.length > BARMAP_RUNS_KEEP) runs.shift();
     }
+    function runsResult(last) { return last > 0 ? runs.slice(-last) : runs.slice(); }
     function result(last) {
       let keys = [...days.keys()].sort();
       if (last > 0) keys = keys.slice(-last);
       return { bars, days: keys.map((day) => ({ day, cells: [...days.get(day)].sort((x, y) => x[0] - y[0]).map(([bar, c]) => ({ bar, pct: Math.round((100 * c.ok) / c.n), n: c.n })) })) };
     }
-    return { add, result };
+    return { add, result, runsResult };
+  }
+
+  // Filtro di una colonna dell'elenco «Prove»: query vuota = passa tutto; «>80», «<=60 %» confrontano la percentuale (il numero seguito da %) del testo della colonna; altrimenti il testo contiene la query, senza maiuscole né accenti.
+  const plainText = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  function columnMatch(text, query) {
+    const q = String(query).trim();
+    if (!q) return true;
+    const op = /^(<=|>=|<|>)\s*(\d+(?:[.,]\d+)?)\s*%?$/.exec(q);
+    if (op) {
+      const m = /(\d+(?:[.,]\d+)?)\s*%/.exec(String(text));
+      if (!m) return false;
+      const v = Number(m[1].replace(',', '.')), x = Number(op[2].replace(',', '.'));
+      return op[1] === '<' ? v < x : op[1] === '<=' ? v <= x : op[1] === '>' ? v > x : v >= x;
+    }
+    return plainText(text).includes(plainText(q));
   }
 
   function noteStatsAcc(score, mode) {
@@ -222,10 +248,11 @@
         if (n.status === 'pending') continue;
         const key = `${n.beat}|${n.midis.join('+')}`;
         let a = byKey.get(key);
-        if (!a) byKey.set(key, a = { key, beat: n.beat, midis: n.midis.slice(), runs: 0, errors: 0, counts: { ok: 0, early: 0, late: 0, short: 0, missed: 0 }, wrong: 0, offSum: 0, offN: 0, conf: new Map(), recent: [], beforeSum: 0, beforeN: 0 });
+        if (!a) byKey.set(key, a = { key, beat: n.beat, midis: n.midis.slice(), runs: 0, errors: 0, counts: { ok: 0, early: 0, late: 0, short: 0, missed: 0 }, wrong: 0, offSum: 0, offN: 0, conf: new Map(), recent: [], beforeSum: 0, beforeN: 0, wErr: 0, wN: 0 });
         const bad = n.status !== 'ok' || n.wrong.length > 0;
         a.runs++; a.errors += bad ? 1 : 0; a.counts[n.status]++; a.wrong += n.wrong.length;
         a.recent.push(bad ? 1 : 0);
+        a.wErr = a.wErr * DECAY + (bad ? 1 : 0); a.wN = a.wN * DECAY + 1;
         if (a.recent.length > RECENT_RUNS) { a.beforeSum += a.recent.shift(); a.beforeN++; }
         if (n.offsetMs !== null) { a.offSum += n.offsetMs; a.offN++; }
         if (n.status !== 'ok') kinds[n.status]++;
@@ -250,7 +277,7 @@
         }
         return {
           key: a.key, beat: a.beat, midis: a.midis.slice(), runs: a.runs, errors: a.errors, rate: a.errors / a.runs, counts: { ...a.counts }, wrong: a.wrong,
-          recentRuns: a.recent.length, recentRate: a.recent.length ? mean(a.recent) : 0,
+          recentRuns: a.recent.length, recentRate: a.recent.length ? mean(a.recent) : 0, weightedRate: a.wN ? a.wErr / a.wN : 0,
           meanOffsetMs: a.offN ? a.offSum / a.offN : null,
           confusions: [...a.conf].map(([midi, count]) => ({ midi, count })).sort((x, y) => y.count - x.count || x.midi - y.midi), trend,
         };
@@ -265,19 +292,19 @@
     return { add, result };
   }
 
-  // Punti deboli da segnare sullo spartito, da un risultato di noteStats/noteStatsAcc: note con almeno `minRuns` prove recenti (la finestra è di RECENT_RUNS prove) e tasso di errore recente >= `minRate`,
+  // Punti deboli da segnare sullo spartito, da un risultato di noteStats/noteStatsAcc: note con almeno `minRuns` prove e tasso di errore pesato nel tempo (`weightedRate`: tutto lo storico della nota, le prove recenti contano di più, vedi DECAY_HALF_LIFE) >= `minRate`,
   // dalla peggiore (a pari tasso più errori totali, poi il battito), al massimo `max`. kind = errore dominante (late, early, short, missed oppure wrong = tasti sbagliati; a pari merito l'ordine di ERROR_KINDS);
-  // swap = nota suonata più spesso al posto di questa (solo se kind è wrong). rate e runs sono quelli recenti; il tipo è calcolato su tutte le prove, non solo sulle recenti.
-  function weakSpots(stats, { max = 6, minRuns = 3, minRate = 0.4 } = {}) {
+  // swap = nota suonata più spesso al posto di questa (solo se kind è wrong). rate = tasso pesato; runs ed errors = totali di tutte le prove (come il tipo). Decisione dell'utente (2026-12-06): le sole ultime 5 prove (RECENT_RUNS) sono troppo poche.
+  function weakSpots(stats, { max = 6, minRuns = 3, minRate = 0.3 } = {}) {
     const kindOf = (n) => {
       const c = { missed: n.counts.missed, late: n.counts.late, early: n.counts.early, short: n.counts.short, wrong: n.wrong };
       return ERROR_KINDS.reduce((best, k) => (c[k] > c[best] ? k : best), ERROR_KINDS[0]);
     };
-    return (stats.notes || []).filter((n) => n.recentRuns >= minRuns && n.recentRate >= minRate)
-      .sort((x, y) => y.recentRate - x.recentRate || y.errors - x.errors || x.beat - y.beat)
+    return (stats.notes || []).filter((n) => n.runs >= minRuns && n.weightedRate >= minRate)
+      .sort((x, y) => y.weightedRate - x.weightedRate || y.errors - x.errors || x.beat - y.beat)
       .slice(0, max)
       .map((n) => {
-        const kind = kindOf(n), o = { key: n.key, beat: n.beat, midis: n.midis.slice(), rate: n.recentRate, runs: n.recentRuns, kind };
+        const kind = kindOf(n), o = { key: n.key, beat: n.beat, midis: n.midis.slice(), rate: n.weightedRate, runs: n.runs, errors: n.errors, kind };
         if (kind === 'wrong' && n.confusions.length) o.swap = n.confusions[0].midi;
         return o;
       });
@@ -299,6 +326,74 @@
   const WEEK_GOAL = { minPercent: 85, runs: 5 };
   const pad2 = (n) => String(n).padStart(2, '0');
   const dayKey = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
+
+  // ---------- Calendario: il tempo davvero passato a suonare, ricavato dalle prove (non dal tempo con la pagina aperta)
+  // Decisione dell'utente (2026-12-06): stima dalle prove, valida anche per i giorni passati. Una prova vale il tempo dalla precedente se sono vicine; una pausa più lunga di PRACTICE_PAUSE_MS chiude il blocco
+  // e non conta. La prima prova di un blocco, di cui non si sa la durata, vale la mediana (inferiore) dei tempi tra le prove del blocco (da sola: PRACTICE_SINGLE_MS). È una stima, non un cronometro.
+  const PRACTICE_PAUSE_MS = 120000;
+  const PRACTICE_SINGLE_MS = 10000;
+  // mediana inferiore (con un numero pari di valori il più piccolo dei due centrali): una pausa quasi lunga come il limite non gonfia la prima prova
+  const median = (xs) => xs.slice().sort((x, y) => x - y)[(xs.length - 1) >> 1];
+  // times: istanti (ms) delle prove, in qualunque ordine; ritorna i blocchi { first, last (indici in times), idx (gli indici, in ordine di tempo), ms, shares (quota di ognuna, nello stesso ordine) } e, per ogni prova, la sua quota in practiceShares (0 per istanti non validi).
+  function practiceBlocks(times, pauseMs = PRACTICE_PAUSE_MS) {
+    const order = times.map((t, i) => i).filter((i) => Number.isFinite(times[i])).sort((a, b) => times[a] - times[b] || a - b);
+    const blocks = [];
+    let cur = null;
+    order.forEach((i) => {
+      if (cur && times[i] - times[cur.idx[cur.idx.length - 1]] <= pauseMs) cur.idx.push(i);
+      else blocks.push(cur = { idx: [i] });
+    });
+    return blocks.map((b) => {
+      const gaps = b.idx.slice(1).map((i, k) => times[i] - times[b.idx[k]]);
+      const lead = gaps.length ? median(gaps) : PRACTICE_SINGLE_MS;
+      const shares = b.idx.map((i, k) => (k ? gaps[k - 1] : lead));
+      return { first: b.idx[0], last: b.idx[b.idx.length - 1], idx: b.idx, ms: shares.reduce((a, x) => a + x, 0), shares };
+    });
+  }
+  // Quota di ogni prova (nell'ordine di times).
+  function practiceShares(times, pauseMs = PRACTICE_PAUSE_MS) {
+    const out = times.map(() => 0);
+    practiceBlocks(times, pauseMs).forEach((b) => b.idx.forEach((i, k) => { out[i] = b.shares[k]; }));
+    return out;
+  }
+  // «1 h 28 min», «45 min», «< 1 min», «0 min».
+  function formatDuration(ms) {
+    if (!(ms > 0)) return '0 min';
+    const m = Math.round(ms / 60000);
+    if (m === 0) return '< 1 min';
+    const h = Math.floor(m / 60), r = m % 60;
+    return h ? (r ? `${h} h ${r} min` : `${h} h`) : `${m} min`;
+  }
+  // Intensità del colore di un giorno: 0 niente, 1 sotto i 10 minuti, 2 sotto i 30, 3 sotto l'ora, 4 un'ora o più.
+  function practiceLevel(ms) { return !(ms > 0) ? 0 : ms < 600000 ? 1 : ms < 1800000 ? 2 : ms < 3600000 ? 3 : 4; }
+  // Millisecondi di pratica per giorno locale ('AAAA-MM-GG') da [{ at: ISO, ms }]; date non valide ignorate.
+  function dayTotals(items) {
+    const out = {};
+    items.forEach((x) => { if (Number.isFinite(Date.parse(x.at)) && x.ms > 0) { const k = dayKey(x.at); out[k] = (out[k] || 0) + x.ms; } });
+    return out;
+  }
+  const MONTHS_IT = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+  // Griglia di un mese (month da 0), settimane da lunedì a domenica; ogni giorno { date, day, inMonth, ms, level }.
+  function calendarMonth(year, month, totals) {
+    const first = new Date(year, month, 1), lead = (first.getDay() + 6) % 7, days = new Date(year, month + 1, 0).getDate();
+    const weeks = [];
+    for (let k = 0; k < Math.ceil((lead + days) / 7) * 7; k++) {
+      const d = new Date(year, month, 1 - lead + k), date = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`, ms = totals[date] || 0;
+      if (k % 7 === 0) weeks.push([]);
+      weeks[weeks.length - 1].push({ date, day: d.getDate(), inMonth: d.getMonth() === month, ms, level: practiceLevel(ms) });
+    }
+    return { title: `${MONTHS_IT[month]} ${year}`, weeks };
+  }
+  // Riepilogo di un mese: tempo totale, giorni con pratica, media per giorno con pratica e giorno migliore.
+  function calendarStats(totals, year, month) {
+    const pre = `${year}-${pad2(month + 1)}-`;
+    let ms = 0, days = 0, best = null;
+    Object.keys(totals).filter((k) => k.startsWith(pre) && totals[k] > 0).sort().forEach((k) => {
+      ms += totals[k]; days++;
+      if (!best || totals[k] > best.ms) best = { date: k, ms: totals[k] };
+    });
+    return { ms, days, avgMs: days ? Math.round(ms / days) : 0, best };
+  }
 
   // Le prove di uno spartito in ordine di data (ultime `last`, di default tutte), per il grafico.
   function seriesFor(history, score, last = Infinity) {
@@ -431,7 +526,7 @@
   const pickKeepKeys = (keys, notes) => notes.map((n, i) => (keys.includes(pickKey(n)) ? i : -1)).filter((i) => i >= 0);
 
   return {
-    api: { pickRows, pickDrag, pickKey, pickKeepKeys, scoreKey, splitScoreKey, seriesByHands, seriesAllHands, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, bestRun, DELETED_MAX, RUN_MAX, DISCARD_WHY, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, WEEK_GOAL_LIMITS, dayKey, seriesFor, starCounts, chartSpans, CHART_MAX_DAYS, CHART_MAX_WEEKS, chartFloor, streak, weekStart, weekGoal, runDigest, noteStatsAcc, weakSpots, RECENT_RUNS, barMapAcc },
+    api: { pickRows, pickDrag, pickKey, pickKeepKeys, scoreKey, splitScoreKey, seriesByHands, seriesAllHands, HISTORY_MAX, emptyProgress, recordKey, sanitizeProgress, mergeProgress, sameProgress, addRun, removeRun, bestRun, DELETED_MAX, RUN_MAX, DISCARD_WHY, runNotes, runId, cleanRunDetail, noteStats, bestStars, WEEK_GOAL, WEEK_GOAL_LIMITS, dayKey, seriesFor, starCounts, chartSpans, CHART_MAX_DAYS, CHART_MAX_WEEKS, chartFloor, streak, weekStart, weekGoal, runDigest, noteStatsAcc, weakSpots, RECENT_RUNS, DECAY_HALF_LIFE, columnMatch, barMapAcc, BARMAP_RUNS_KEEP, PRACTICE_PAUSE_MS, PRACTICE_SINGLE_MS, practiceBlocks, practiceShares, formatDuration, practiceLevel, dayTotals, calendarMonth, calendarStats },
     shared: { isInt },
   };
 });

@@ -39,6 +39,22 @@ async function deleteRun(id) {
   syncProgress();
 }
 
+// Il testo di ogni colonna dell'elenco (lo stesso che si vede e su cui filtrano i campi sopra la tabella)
+const runCols = (run) => [when(run.at), run.score, (run.mode === 'timed' ? 'a tempo' + (run.bpm ? ' ' + run.bpm : '') : 'aspetta') + (run.fromBeat > 0 ? ' (parziale)' : ''), run.discarded ? discardedText(run) : `${stars(run.stars)} ${run.percent}%`];
+// Filtri per colonna (T.columnMatch: testo contenuto, «>80» sul risultato). Con un filtro attivo si leggono i riepiloghi di tutte le prove (a cursore, si tengono solo quelli che passano) e la paginazione è su quell'elenco; senza filtri resta la lettura a pagine dall'archivio.
+//TODO: con un filtro attivo ogni modifica rilegge tutti i riepiloghi (con migliaia di prove ci mette un po'): si ferma solo in cache finché le prove non cambiano; non provato con uno storico lungo vero
+let runsFilters = ['', '', '', ''], runsFilterCache = null;
+const runsFiltersOn = () => runsFilters.some((q) => q.trim());
+async function filteredRuns(score) {
+  const key = `${RunDB.version}|${score}|${JSON.stringify(runsFilters)}`;
+  if (runsFilterCache && runsFilterCache.key === key) return runsFilterCache.list;
+  const list = [];
+  await RunDB.scan(score, null, (d) => { const c = runCols(d); if (runsFilters.every((q, i) => T.columnMatch(c[i], q))) list.push(d); });
+  list.reverse();
+  runsFilterCache = { key, list };
+  return list;
+}
+
 // Elenco paginato (10 per pagina, dalla più recente), letto a cursore dall'archivio: in memoria c'è solo la pagina. selectId = prova da mostrare (e da portare in vista); senza, resta la scelta o la più recente.
 // Il dettaglio si legge solo quando la prova scelta cambia. Tutti i testi entrano con textContent: i dati vengono dal server o dal browser e non sono fidati.
 // Più chiamate in corso: vale l'ultima (runsSeq), le altre non toccano più il DOM dopo gli await.
@@ -46,29 +62,32 @@ async function renderRuns(selectId) {
   const seq = ++runsSeq, t0 = performance.now();
   try {
     const name = curKey(), score = $('runsfilter').value === 'this' ? name : null;
-    const all = await RunDB.count(), total = score === null ? all : await RunDB.count(score);
+    const all = await RunDB.count(), whole = score === null ? all : await RunDB.count(score);
+    const fl = runsFiltersOn() ? await filteredRuns(score) : null, total = fl ? fl.length : whole;
     if (seq !== runsSeq) return;
     $('runscard').hidden = !all;
     if (!all) return;
     const pages = Math.max(1, Math.ceil(total / RUNS_PAGE));
-    const inList = (d) => d && (score === null || d.score === score);
+    const inList = (d) => d && (score === null || d.score === score) && (!fl || fl.some((x) => x.id === d.id));
     if (selectId) {
       const d = await RunDB.digest(selectId);
-      if (inList(d)) { runsSel = selectId; runsPage = Math.floor((await RunDB.rank(selectId, score)) / RUNS_PAGE); }
+      if (inList(d)) { runsSel = selectId; runsPage = Math.floor((fl ? fl.findIndex((x) => x.id === selectId) : await RunDB.rank(selectId, score)) / RUNS_PAGE); }
     }
     let cur = runsSel ? await RunDB.digest(runsSel) : null;
-    if (!inList(cur)) cur = (await RunDB.page({ score, offset: 0, limit: 1 }))[0] || null;
+    if (!inList(cur)) cur = fl ? fl[0] || null : (await RunDB.page({ score, offset: 0, limit: 1 }))[0] || null;
     runsSel = cur ? cur.id : null;
     runsPage = Math.min(Math.max(0, runsPage), pages - 1);
-    const items = await RunDB.page({ score, offset: runsPage * RUNS_PAGE, limit: RUNS_PAGE });
+    const items = fl ? fl.slice(runsPage * RUNS_PAGE, (runsPage + 1) * RUNS_PAGE) : await RunDB.page({ score, offset: runsPage * RUNS_PAGE, limit: RUNS_PAGE });
     const detail = cur && shownRun !== cur.id ? (await RunDB.get(cur.id)) || null : undefined;
     if (seq !== runsSeq) return;
-    $('runscount').textContent = `${total} ${total === 1 ? 'prova' : 'prove'}`;
+    $('runscount').textContent = fl ? `${total} su ${whole} prove` : `${total} ${total === 1 ? 'prova' : 'prove'}`;
+    $('rfclear').hidden = !fl;
     const box = $('runslist'); box.innerHTML = '';
     if (!items.some((x) => x.id === runsAsk)) runsAsk = null;
-    const t = makeTable(['Data', 'Spartito', 'Modalità', 'Risultato', ''], items.map((run) => [
-      [when(run.at)], [run.score], [(run.mode === 'timed' ? 'a tempo' + (run.bpm ? ' ' + run.bpm : '') : 'aspetta') + (run.fromBeat > 0 ? ' (parziale)' : '')], [run.discarded ? discardedText(run) : `${stars(run.stars)} ${run.percent}%`, run.discarded ? 'st-late' : ''], ['', 'act'],
-    ]));
+    const t = makeTable(['Data', 'Spartito', 'Modalità', 'Risultato', ''], items.map((run) => {
+      const c = runCols(run);
+      return [[c[0]], [c[1]], [c[2]], [c[3], run.discarded ? 'st-late' : ''], ['', 'act']];
+    }));
     t.tHead.rows[0].cells[4].setAttribute('aria-label', 'Azioni');
     let focusEl = null;
     [...t.tBodies[0].rows].forEach((tr, k) => {
@@ -89,11 +108,13 @@ async function renderRuns(selectId) {
         const no = btn('Annulla', '', `Annulla: tieni ${what}`, () => { runsAsk = null; runsFocus = { id, what: 'del' }; renderRuns(); });
         if (runsFocus && runsFocus.id === id && runsFocus.what === 'no') focusEl = no;
       } else {
+        btn('Sullo spartito', '', `Mostra sullo spartito ${what}`, () => showRunOnScore(id));
         const del = btn('Elimina', '', `Elimina ${what}`, () => { runsAsk = id; runsFocus = { id, what: 'no' }; renderRuns(); });
         if (runsFocus && runsFocus.id === id && runsFocus.what === 'del') focusEl = del;
       }
     });
     box.appendChild(t);
+    if (!items.length) { const p = document.createElement('p'); p.className = 'lastmeta'; p.textContent = 'Nessuna prova corrisponde ai filtri.'; box.appendChild(p); }
     if (focusEl) focusEl.focus();
     runsFocus = null;
     const pg = $('runspager'); pg.innerHTML = '';
@@ -155,3 +176,11 @@ async function restoreLog() {
   L.log.slice().reverse().forEach((line) => box.appendChild(document.createTextNode(line + '\n')));
 }
 
+
+// Campi dei filtri: si applicano poco dopo l'ultimo tasto; «Azzera filtri» li svuota
+{
+  let timer = null;
+  const apply = () => { runsFilters = [0, 1, 2, 3].map((i) => $('rf' + i).value); runsPage = 0; renderRuns(); };
+  [0, 1, 2, 3].forEach((i) => $('rf' + i).addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(apply, 250); }));
+  $('rfclear').onclick = () => { [0, 1, 2, 3].forEach((i) => { $('rf' + i).value = ''; }); apply(); $('rf0').focus(); };
+}

@@ -796,3 +796,133 @@ const { SRC, targets, mk } = require('./ausili.js');
     assert.strictEqual((t + b) / 2 - T.centerScrollDelta(t, b, H), H / 2);
   }
 }
+
+// --- Ripasso: dai punti deboli ai tratti da ripetere (con la nota prima: il cambio conta)
+{
+  const bars = [0, 2, 4, 6, 8, 10, 12, 14]; // 2/4, 8 battute
+  const I = [55, 59, 62], V7 = [54, 60, 62];
+  // una nota delle statistiche: ok = giri recenti senza errori; counts dei tipi di errore
+  const n = (beat, midis, o = {}) => ({ key: `${beat}|${midis.join('+')}`, beat, midis, runs: o.runs ?? 5, recentRate: o.recent ?? 0, weightedRate: o.rate ?? 0, counts: { ok: 0, early: 0, late: 0, short: 0, missed: 0, ...(o.counts || {}) }, wrong: o.wrong ?? 0, confusions: o.conf || [] });
+  const plain = [n(0, I), n(0, [67]), n(2, I), n(4, I), n(6, V7), n(7, [67]), n(8, I), n(10, I), n(12, V7), n(14, I)];
+  const withBad = (changes) => plain.map((x) => (changes[x.key] ? { ...x, ...n(x.beat, x.midis, changes[x.key]) } : x));
+  assert.deepStrictEqual(T.REVIEW, { MAX_DRILLS: 4, MAX_BARS: 4, NEED_GOOD: 3, MAX_LAPS: 10, MIN_RUNS: 3, MIN_RATE: 0.3, PASS_PERCENT: 80 });
+  assert.deepStrictEqual(T.reviewPlan([], bars), [], 'niente dati');
+  assert.deepStrictEqual(T.reviewPlan(plain, bars), [], 'nessun punto debole');
+  // la scelta guarda tutto lo storico con più peso al recente (weightedRate), non solo le ultime prove: una nota sbagliata per mesi ma giusta nelle ultime 5 prove resta un punto debole, una sola serie recente no
+  assert.strictEqual(T.reviewPlan(withBad({ '6|54+60+62': { rate: 0.6, recent: 0, runs: 300, counts: { missed: 150 } } }), bars).length, 1);
+  assert.deepStrictEqual(T.reviewPlan(withBad({ '6|54+60+62': { rate: 0.1, recent: 1, runs: 300, counts: { missed: 5 } } }), bars), []);
+  // sotto soglia: poche prove o pochi errori non bastano
+  assert.deepStrictEqual(T.reviewPlan(withBad({ '6|54+60+62': { rate: 0.9, runs: 2, counts: { missed: 2 } } }), bars), []);
+  assert.deepStrictEqual(T.reviewPlan(withBad({ '6|54+60+62': { rate: 0.2, runs: 5, counts: { missed: 1 } } }), bars), []);
+  {
+    // l'accordo V7 della battuta 4 mancato spesso: si ripete dal battuto prima (battuta 3), perché dipende dal cambio
+    const p = T.reviewPlan(withBad({ '6|54+60+62': { rate: 0.8, counts: { missed: 4, ok: 1 } } }), bars);
+    assert.strictEqual(p.length, 1);
+    assert.deepStrictEqual([p[0].fromBar, p[0].toBar, p[0].kind], [3, 4, 'missed']);
+    assert.deepStrictEqual(p[0].spots.map((s) => [s.key, s.kind, s.rate, s.runs, s.prevMidis]), [['6|54+60+62', 'missed', 0.8, 5, I]]);
+    assert.ok(p[0].severity > 0);
+  }
+  {
+    // la nota prima è quella di tutti i righi: l'insieme di ciò che si suona sul battito precedente (7 = la melodia sola)
+    const p = T.reviewPlan(withBad({ '8|55+59+62': { rate: 0.6, counts: { early: 3 } } }), bars);
+    assert.deepStrictEqual([p[0].fromBar, p[0].toBar, p[0].kind], [4, 5, 'early']); // il battito prima (7) è nella battuta 4
+    assert.deepStrictEqual(p[0].spots[0].prevMidis, [67]);
+  }
+  {
+    // la prima nota del brano: non c'è niente prima
+    const p = T.reviewPlan(withBad({ '0|55+59+62': { rate: 0.5, counts: { late: 3 } } }), bars);
+    assert.deepStrictEqual([p[0].fromBar, p[0].toBar, p[0].spots[0].prevMidis], [1, 1, null]);
+  }
+  {
+    // due punti vicini diventano un solo tratto (7 e 8 si toccano), che resta entro MAX_BARS battute
+    const p = T.reviewPlan(withBad({ '6|54+60+62': { rate: 0.8, counts: { missed: 4 } }, '8|55+59+62': { rate: 0.6, counts: { early: 3 } } }), bars);
+    assert.strictEqual(p.length, 1);
+    assert.deepStrictEqual([p[0].fromBar, p[0].toBar, p[0].spots.length], [3, 5, 2]);
+    assert.strictEqual(p[0].kind, 'missed', 'vince il tipo del punto più grave');
+    // punti lontani: due tratti, il più grave per primo
+    const q = T.reviewPlan(withBad({ '4|55+59+62': { rate: 0.5, counts: { late: 3 } }, '12|54+60+62': { rate: 0.9, counts: { missed: 5 } } }), bars);
+    assert.deepStrictEqual(q.map((d) => [d.fromBar, d.toBar, d.kind]), [[6, 7, 'missed'], [2, 3, 'late']]);
+  }
+  {
+    // una catena di punti vicini non supera MAX_BARS: oltre si apre un altro tratto
+    const many = withBad({ '2|55+59+62': { rate: 0.5, counts: { early: 3 } }, '4|55+59+62': { rate: 0.5, counts: { early: 3 } }, '6|54+60+62': { rate: 0.5, counts: { early: 3 } }, '8|55+59+62': { rate: 0.5, counts: { early: 3 } }, '10|55+59+62': { rate: 0.5, counts: { early: 3 } } });
+    const p = T.reviewPlan(many, bars);
+    p.forEach((d) => assert.ok(d.toBar - d.fromBar + 1 <= T.REVIEW.MAX_BARS, `tratto ${d.fromBar}-${d.toBar}`));
+    assert.strictEqual(p.flatMap((d) => d.spots).length, 5, 'nessun punto perso');
+  }
+  {
+    // il tipo di errore: il più frequente tra le note; con i tasti sbagliati dice quale nota hai suonato di solito
+    const p = T.reviewPlan(withBad({ '6|54+60+62': { rate: 0.7, wrong: 6, counts: { missed: 1 }, conf: [{ midi: 55, count: 4 }, { midi: 59, count: 2 }] } }), bars);
+    assert.deepStrictEqual([p[0].kind, p[0].spots[0].swap], ['wrong', 55]);
+    const e = T.reviewPlan(withBad({ '6|54+60+62': { rate: 0.7, counts: { early: 4, short: 1 } } }), bars);
+    assert.strictEqual(e[0].kind, 'early');
+  }
+  {
+    // al massimo MAX_DRILLS tratti, i più gravi (punti lontani tra loro: nessuna unione)
+    const nb = [];
+    for (let k = 0; k < 8; k++) nb.push(n(k * 8, I, { rate: 0.4 + k * 0.05, counts: { early: 3 } }));
+    const p = T.reviewPlan(nb, Array.from({ length: 32 }, (_, k) => k * 2));
+    assert.strictEqual(p.length, T.REVIEW.MAX_DRILLS);
+    assert.deepStrictEqual(p.map((d) => d.severity), p.map((d) => d.severity).slice().sort((a, b) => b - a));
+    assert.deepStrictEqual(p.map((d) => d.spots[0].beat), [56, 48, 40, 32]);
+    // il battito prima è troppo lontano (oltre la battuta precedente): niente cambio da ripassare, solo la battuta
+    assert.deepStrictEqual([p[0].fromBar, p[0].toBar, p[0].spots[0].prevMidis], [29, 29, null]);
+  }
+
+  // un giro è buono se i punti deboli del tratto sono tutti giusti e il punteggio basta
+  {
+    const drill = { spots: [{ key: '6|54+60+62', beat: 6, midis: V7 }, { key: '8|55+59+62', beat: 8, midis: I }] };
+    const lap = (...st) => [{ beat: 4, midis: I, status: 'ok', wrong: [] }, { beat: 6, midis: V7, status: st[0], wrong: [] }, { beat: 8, midis: I, status: st[1], wrong: [] }];
+    assert.strictEqual(T.reviewLapOk(drill, lap('ok', 'ok'), 100), true);
+    assert.strictEqual(T.reviewLapOk(drill, lap('ok', 'ok'), 79), false, 'punteggio sotto la soglia');
+    assert.strictEqual(T.reviewLapOk(drill, lap('ok', 'ok'), 80), true);
+    assert.strictEqual(T.reviewLapOk(drill, lap('early', 'ok'), 100), false);
+    assert.strictEqual(T.reviewLapOk(drill, lap('ok', 'missed'), 100), false);
+    const wrong = lap('ok', 'ok'); wrong[1].wrong = [55];
+    assert.strictEqual(T.reviewLapOk(drill, wrong, 100), false, 'un tasto sbagliato');
+    assert.strictEqual(T.reviewLapOk(drill, [{ beat: 6, midis: V7, status: 'ok', wrong: [] }], 100), true, 'conta solo ciò che è stato giudicato');
+    assert.strictEqual(T.reviewLapOk(drill, [{ beat: 4, midis: I, status: 'ok', wrong: [] }], 100), false, 'nessun punto debole giudicato');
+    assert.strictEqual(T.reviewLapOk(drill, lap('pending', 'ok'), 100), true, 'in attesa = non giudicato');
+  }
+  // avanzamento: NEED_GOOD giri buoni di fila, oppure MAX_LAPS giri e si va avanti
+  {
+    let s = { streak: 0, laps: 0 };
+    const go = (ok) => (s = T.reviewStep(s, ok));
+    assert.deepStrictEqual([go(true).action, go(true).action, go(false).action], ['continue', 'continue', 'continue']);
+    assert.strictEqual(s.streak, 0, 'un giro cattivo azzera la serie');
+    assert.deepStrictEqual([go(true).action, go(true).action, go(true).action], ['continue', 'continue', 'passed']);
+    assert.strictEqual(s.laps, 6);
+    let g = { streak: 0, laps: 0 }, last;
+    for (let k = 0; k < T.REVIEW.MAX_LAPS; k++) { g = T.reviewStep(g, k % 2 === 0); last = g.action; }
+    assert.strictEqual(last, 'giveup');
+    assert.strictEqual(g.laps, T.REVIEW.MAX_LAPS);
+  }
+}
+
+// --- una prova salvata rimostrata sullo spartito: T.replayResults (esiti per bersaglio) e T.runRange (battute della prova)
+{
+  const tg = (beat, ...midis) => ({ beat, midis, hand: midis[0] < 60 ? 'left' : 'right' });
+  const targets = [tg(0, 60), tg(1, 62), tg(2, 64), tg(3, 65, 69), tg(4, 67)];
+  const notes = [
+    { i: 1, beat: 1, midis: [62], status: 'late', offsetMs: 120, wrong: [] },
+    { i: 2, beat: 2, midis: [64], status: 'ok', offsetMs: 3, wrong: [66] },
+    { i: 3, beat: 3, midis: [65, 69], status: 'missed', offsetMs: null, wrong: [] },
+  ];
+  const res = T.replayResults(targets, notes);
+  assert.strictEqual(res.length, targets.length);
+  assert.deepStrictEqual(res.map((r) => r.status), ['skipped', 'late', 'ok', 'missed', 'skipped'], 'le note non presenti nella prova restano fuori');
+  assert.strictEqual(res[1].offsetMs, 120);
+  assert.deepStrictEqual(res[2].wrong, [66]);
+  assert.notStrictEqual(res[2].wrong, notes[1].wrong, 'copia: la prova salvata non si tocca');
+  // stesso battito ma altre altezze: non è la stessa nota
+  assert.strictEqual(T.replayResults([tg(1, 63)], notes)[0].status, 'skipped');
+  // nessuna nota pending: la prova è finita, anche dopo un giro con note mancate
+  assert.ok(!res.some((r) => r.status === 'pending'));
+
+  // battute (da 1) della prova: dalla battuta di fromBeat a quella dell'ultima nota; barStarts = battito di inizio di ogni battuta
+  const bars = [0, 2, 4, 6, 8];
+  assert.deepStrictEqual(T.runRange({ fromBeat: 2, notes }, bars), { from: 2, to: 2 });
+  assert.deepStrictEqual(T.runRange({ fromBeat: 0, notes: [{ ...notes[0] }, { ...notes[0], beat: 5 }] }, bars), { from: 1, to: 3 });
+  assert.deepStrictEqual(T.runRange({ fromBeat: 4, notes: [] }, bars), { from: 3, to: 3 }, 'senza note: la sola battuta di partenza');
+  assert.deepStrictEqual(T.runRange({ fromBeat: 0, notes: [{ ...notes[0], beat: 99 }] }, bars), { from: 1, to: 5 }, 'oltre la fine: l\'ultima battuta');
+}

@@ -51,7 +51,7 @@
   }
 
   // Modalità «aspetta»: il cursore avanza solo con la nota giusta.
-  // Un bersaglio può avere più note (accordo): conta quando le ha tutte entro chordMs; accordo e melodia dello stesso battito si risolvono in qualsiasi ordine.
+  // Un bersaglio può avere più note (accordo): conta quando le ha tutte entro chordMs. Lo stesso vale per le due mani sullo stesso battito: le note di entrambe vanno suonate insieme (in qualsiasi ordine, entro chordMs) e solo allora si passa avanti; con una mano sola da suonare si valuta solo quella.
   class WaitSession {
     constructor(targets, { chordMs = CHORD_WINDOW_MS, fromBeat = 0, toBeat = Infinity, hands = 'both' } = {}) {
       this.targets = targets;
@@ -74,14 +74,35 @@
     release() {
       return null;
     }
+    //TODO: la finestra tra le due mani è la stessa dell'accordo (80 ms, CHORD_WINDOW_MS): provata con tasti sintetici nella pagina ma non con la Q49 vera, e per chi impara può essere stretta (quattro o più tasti con due mani); se serve, una finestra propria per le mani
+    // Con più bersagli sullo stesso battito (le due mani) le note ancora da suonare sono quelle di tutti, tenute in una sola mappa con l'istante in cui sono arrivate.
+    _together(group, now) {
+      if (this._gKey !== group[0]) { this._gKey = group[0]; this._gGot = new Map(); }
+      if (now !== undefined) for (const [m, t] of this._gGot) if (now - t > this.chordMs) this._gGot.delete(m);
+      return this._gGot;
+    }
+    _missingTogether(group) {
+      const out = [];
+      group.forEach((i) => this.targets[i].midis.forEach((m) => { if (!this._gGot.has(m) && !out.includes(m)) out.push(m); }));
+      return out;
+    }
     press(midi, now) {
       const group = focusOf(this.targets, this.results);
       if (!group.length) return { type: 'extra' };
-      group.forEach((i) => dropStale(this.results[i], now, this.chordMs));
+      const both = group.length > 1;
+      if (both) this._together(group, now); else group.forEach((i) => dropStale(this.results[i], now, this.chordMs));
       const i = group.find((k) => this.targets[k].midis.includes(midi));
       if (i === undefined) {
         this.results[group[0]].wrong.push(midi);
-        return { type: 'wrong', index: group[0], expected: missingOf(this.targets, this.results, group) };
+        return { type: 'wrong', index: group[0], expected: both ? this._missingTogether(group) : missingOf(this.targets, this.results, group) };
+      }
+      if (both) {
+        this._gGot.set(midi, now === undefined ? 0 : now);
+        const missing = this._missingTogether(group);
+        if (missing.length) return { type: 'partial', index: i, missing };
+        group.forEach((k) => { this.results[k].status = 'ok'; });
+        this._gKey = undefined; this._gGot = null;
+        return { type: 'ok', index: i };
       }
       if (!collect(this.targets[i], this.results[i], midi, now)) return { type: 'partial', index: i, missing: missingOf(this.targets, this.results, group) };
       this.results[i].status = 'ok';
@@ -157,7 +178,9 @@
         r.holdDone = true;
         if (now >= r.holdUntil) continue;
         r.status = 'short';
-        return { type: 'short', index: i, heldMs: now - this.timeOf(i), neededMs: this.holdFraction * this.targets[i].beats * this.beatMs };
+        r.heldMs = now - this.timeOf(i);
+        r.neededMs = this.holdFraction * this.targets[i].beats * this.beatMs;
+        return { type: 'short', index: i, heldMs: r.heldMs, neededMs: r.neededMs };
       }
       return null;
     }
@@ -232,6 +255,22 @@
     return judged > 0 ? grade({ ...s, total: judged, pending: 0 }, mode) : { percent: 0, stars: 0 };
   }
 
+  // Perché una nota non è verde, in righe brevi da scrivere sopra la nota sullo spartito (vuoto se va tutto bene o la nota non si valuta). `nameOf(midi)` dà il nome di un tasto.
+  // Dice i tasti sbagliati, quelli che mancano a un accordo scaduto (anche quello tenuto da prima e non ribattuto), gli ms di anticipo o ritardo e quanto è stata tenuta una nota lasciata troppo presto.
+  function problemOf(target, r, nameOf) {
+    const list = (ms) => ms.map(nameOf).join(', ');
+    const lines = [];
+    if (r.status === 'skipped') return lines;
+    const wrong = [...new Set(r.wrong)];
+    if (wrong.length) lines.push('suonato ' + list(wrong));
+    if (r.status === 'missed') {
+      const missing = r.got && r.got.size ? target.midis.filter((m) => !r.got.has(m)) : [];
+      lines.push(missing.length ? (missing.length === 1 ? 'manca ' : 'mancano ') + list(missing) : 'non suonata');
+    } else if (r.status === 'early' || r.status === 'late') lines.push(r.status === 'early' ? 'presto' : 'tardi', Math.round(Math.abs(r.offsetMs)) + ' ms');
+    else if (r.status === 'short') lines.push('lasciata presto', ...(r.heldMs === undefined ? [] : [`${Math.round(r.heldMs)} su ${Math.round(r.neededMs)} ms`]));
+    return lines;
+  }
+
   // Riavvio automatico: vero se la prova non può più arrivare a `minPercent` (es. 80 con più errori di quanti ne ammette l'80%). Soglia assente o 0 e prove senza note da valutare: mai.
   function cannotReach(session, mode, minPercent) {
     if (!(minPercent > 0)) return false;
@@ -240,7 +279,7 @@
   }
 
   return {
-    api: { HANDS, inHands, hasBothHands, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade, bestPercent, cannotReach, hasPlay, playedGrade },
+    api: { HANDS, inHands, hasBothHands, CHORD_WINDOW_MS, HOLD_MIN_BEATS, HOLD_FRACTION, WaitSession, TimedSession, summary, GRADE, grade, bestPercent, cannotReach, hasPlay, playedGrade, problemOf },
     shared: {  },
   };
 });

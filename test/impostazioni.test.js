@@ -21,12 +21,19 @@ const T = require('../trainer.js');
   T.KEYBOARD_SIZES.forEach((n) => assert.strictEqual(T.sanitizeSettings(JSON.stringify({ keys: n })).keys, n));
   [[40, true], [160, true], [39, false], [161, false]].forEach(([v, keep]) => assert.strictEqual('bpm' in T.sanitizeSettings(JSON.stringify({ bpm: v })), keep, 'bpm ' + v));
   [[30, true], [250, true], [29, false], [251, false]].forEach(([v, keep]) => assert.strictEqual('tol' in T.sanitizeSettings(JSON.stringify({ tol: v })), keep, 'tol ' + v));
+  // «Nota tenuta» (% della durata, 0 = nessun controllo): intero da 0 a 100; il valore di partenza della pagina è HOLD_FRACTION
+  [[0, true], [100, true], [75, true], [-1, false], [101, false], [62.5, false], ['75', false], [null, false]].forEach(([v, keep]) => assert.strictEqual('hold' in T.sanitizeSettings(JSON.stringify({ hold: v })), keep, 'hold ' + v));
+  assert.strictEqual(T.sanitizeSettings(JSON.stringify({ hold: 50 })).hold, 50);
+  assert.strictEqual(Math.round(T.HOLD_FRACTION * 100), 75);
   // quali note suona il sito nella prova a tempo: solo i quattro valori noti
   ['none', 'all', 'right', 'left'].forEach((v) => assert.strictEqual(T.sanitizeSettings(JSON.stringify({ plays: v })).plays, v, 'plays ' + v));
   ['boh', 1, null, ''].forEach((v) => assert.ok(!('plays' in T.sanitizeSettings(JSON.stringify({ plays: v }))), 'plays non valido ' + v));
   // volume delle note suonate dal sito (percentuale intera 0-150, 100 = quello di prima)
   [0, 1, 100, 150].forEach((v) => assert.strictEqual(T.sanitizeSettings(JSON.stringify({ siteVol: v })).siteVol, v, 'siteVol ' + v));
   [-1, 151, 50.5, '80', null, NaN, true].forEach((v) => assert.ok(!('siteVol' in T.sanitizeSettings(JSON.stringify({ siteVol: v }))), 'siteVol non valido ' + v));
+  // partenza suonando la prima nota: interruttore (booleano)
+  [true, false].forEach((v) => assert.strictEqual(T.sanitizeSettings(JSON.stringify({ autoStart: v })).autoStart, v, 'autoStart ' + v));
+  ['sì', 1, null].forEach((v) => assert.ok(!('autoStart' in T.sanitizeSettings(JSON.stringify({ autoStart: v }))), 'autoStart non valido ' + v));
   // riavvio automatico: interruttore e percentuale da raggiungere (intero 1-100)
   assert.strictEqual(T.sanitizeSettings(JSON.stringify({ autoRestart: true })).autoRestart, true);
   assert.ok(!('autoRestart' in T.sanitizeSettings(JSON.stringify({ autoRestart: 'sì' }))));
@@ -72,7 +79,9 @@ const T = require('../trainer.js');
 // --- scheda «Guida»: si salva e si ripristina come Pratica e Teoria
 {
   assert.strictEqual(T.sanitizeSettings(JSON.stringify({ tab: 'guida' })).tab, 'guida');
-  assert.deepStrictEqual(T.sanitizeSettings(JSON.stringify({ tab: 'GUIDA' })), {}, 'solo i nomi esatti delle tre schede');
+  assert.strictEqual(T.sanitizeSettings(JSON.stringify({ tab: 'calendario' })).tab, 'calendario');
+  assert.strictEqual(T.sanitizeSettings(JSON.stringify({ tab: 'ripasso' })).tab, 'ripasso');
+  assert.deepStrictEqual(T.sanitizeSettings(JSON.stringify({ tab: 'GUIDA' })), {}, 'solo i nomi esatti delle schede');
 }
 
 // --- metronomo libero (non dipende dallo spartito): limiti, calendario dei click, tocco del tempo, impostazioni salvate

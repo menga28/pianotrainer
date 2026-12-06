@@ -23,25 +23,25 @@ function noteOn(midi, t, src) {
   const rs = restartPress(midi, t);
   if (rs === 'first') {
     addEvent(t, 'on', midi, src, 'restart');
-    log(`${src}: ${T.noteNameBoth(midi)} (${midi}) tasto di ripartenza (non conta come nota): premi anche ${T.noteNameBoth(midi === restartG.low ? restartG.high : restartG.low)} entro ${restartG.windowMs} ms per ricominciare`);
+    log(`${src}: ${T.keyLabel(midi)} (${midi}) tasto di ripartenza (non conta come nota): premi anche ${T.noteNameBoth(midi === restartG.low ? restartG.high : restartG.low)} entro ${restartG.windowMs} ms per ricominciare`);
     return;
   }
-  if (rs === 'done') { log(`${src}: ${T.noteNameBoth(midi)} (${midi}) primo e ultimo tasto insieme: ricomincio${running ? ' (prova in corso interrotta)' : ''}`); start(); return; }
+  if (rs === 'done') { log(`${src}: ${T.keyLabel(midi)} (${midi}) primo e ultimo tasto insieme: ricomincio${running ? ' (prova in corso interrotta)' : ''}`); start(); return; }
   if (listenRun) return;
-  const starter = !running && T.startsOn(session, targets, midi, fromBeatNow(), toBeatNow(), handsNow());
-  if (starter) { start(); log(`${src}: ${T.noteNameBoth(midi)} (${midi}) prima nota: parto (${mode}, ${targets.length} note)`); }
+  const starter = !running && autoStartOn() && T.startsOn(session, targets, midi, fromBeatNow(), toBeatNow(), handsNow());
+  if (starter) { start(); log(`${src}: ${T.keyLabel(midi)} (${midi}) prima nota: parto (${mode}, ${targets.length} note)`); }
   if (!running || !session) {
     if (running) addEvent(t, 'on', midi, src, starter ? 'start' : 'ignored');
-    if (!starter) log(`${src}: ${T.noteNameBoth(midi)} (${midi}) ricevuta, ma per partire serve ${startLabel()}`);
+    if (!starter) log(autoStartOn() ? `${src}: ${T.keyLabel(midi)} (${midi}) ricevuta, ma per partire serve ${startLabel()}` : `${src}: ${T.keyLabel(midi)} (${midi}) ricevuta (la partenza con la prima nota è spenta: premi Inizia)`);
     return;
   }
   const r = session.press(midi, t);
   addEvent(t, 'on', midi, src, r.type, r.index, r.offsetMs);
   const names = (ms) => ms.map((m) => T.noteNameBoth(m)).join(', ');
   const what = r.index !== undefined && session.targets[r.index] ? T.labelOf(session.targets[r.index].midis, true) : T.noteNameBoth(midi);
-  log(`${src}: ${T.noteNameBoth(midi)} (${midi}) -> ${r.type}${r.expected !== undefined ? ', attese ' + names(r.expected) : ''}${r.missing !== undefined ? ', mancano ' + names(r.missing) : ''}${r.offsetMs !== undefined ? ', ' + Math.round(r.offsetMs) + ' ms' : ''}`);
+  log(`${src}: ${T.keyLabel(midi)} (${midi}) -> ${r.type}${r.expected !== undefined ? ', attese ' + names(r.expected) : ''}${r.missing !== undefined ? ', mancano ' + names(r.missing) : ''}${r.offsetMs !== undefined ? ', ' + Math.round(r.offsetMs) + ' ms' : ''}`);
   if (r.type === 'wrong') setStatus(`Hai suonato ${T.noteNameBoth(midi)}, servono ${names(r.expected)}`);
-  else if (r.type === 'partial') setStatus(`Accordo: mancano ${names(r.missing)} (tutte le note entro ${session.chordMs} ms)`);
+  else if (r.type === 'partial') setStatus(`${mode === 'wait' && T.focusOf(session.targets, session.results).length > 1 ? 'Le due mani insieme' : 'Accordo'}: mancano ${names(r.missing)} (tutte le note entro ${session.chordMs} ms)`);
   else if (mode === 'wait' && r.type === 'ok' && !session.finished) setStatus(`Bene! Ora ${focusLabel(session)}`);
   else if (mode === 'timed' && (r.type === 'early' || r.type === 'late')) setStatus(`${what}: ${r.type === 'early' ? 'presto' : 'tardi'} di ${Math.abs(Math.round(r.offsetMs))} ms${holdHint(r)}`);
   else if (mode === 'timed' && r.type === 'ok') setStatus(`${what}: a tempo${holdHint(r)}`);
@@ -60,11 +60,11 @@ async function initMidi() {
     const names = [];
     for (const input of midiAccess.inputs.values()) {
       names.push(input.name);
-      //TODO: il log MIDI non è stato provato con la Q49 vera (in Chromium headless il permesso MIDI è negato): verificare nel browser che le note arrivino
+      //TODO: la riga «MIDI grezzo» è confermata con la Q49 vera dalle righe incollate dall'utente (hex), ma la parte dopo «->» (T.midiMessageText) è provata solo coi test e con la tastiera del PC: in Chromium headless il permesso MIDI è negato
       log(`MIDI: ingresso "${input.name}" (${input.state}, ${input.connection})`);
       input.onmidimessage = (e) => {
         const [st, d1, d2] = e.data;
-        if (st !== 0xf8 && st !== 0xfe) log(`MIDI grezzo da "${input.name}": ${[...e.data].map((b) => b.toString(16).padStart(2, '0')).join(' ')}`);
+        if (st !== 0xf8 && st !== 0xfe) { const what = T.midiMessageText(e.data); log(`MIDI grezzo da "${input.name}": ${[...e.data].map((b) => b.toString(16).padStart(2, '0')).join(' ')}${what ? ' -> ' + what : ''}`); }
         if ((st & 0xf0) === 0x90 && d2 > 0) noteOn(d1, e.timeStamp, 'MIDI');
         else if ((st & 0xf0) === 0x80 || (st & 0xf0) === 0x90) noteOff(d1, e.timeStamp, 'MIDI');
       };

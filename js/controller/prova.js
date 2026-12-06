@@ -3,6 +3,7 @@ function syncButtons() {
   $('go').textContent = running && !listenRun ? 'Ricomincia' : 'Inizia';
   $('listen').textContent = listenRun ? 'Riascolta' : 'Ascolta';
   $('stop').disabled = !running;
+  $('hudstop').hidden = !running;
   $('mfgo').disabled = running && !mf.on;
 }
 function showCount(txt, via) {
@@ -102,17 +103,17 @@ async function start() {
   const seq = ++startSeq;
   if (keepAttempt) keepAttempt = false; else { attemptNo = 1; restartWhy = ''; }
   mode = $('mode').value;
-  const tolMs = Number($('tol').value), fromBeat = fromBeatNow(), toBeat = toBeatNow(), loopOn = $('loop').checked;
+  const tolMs = Number($('tol').value), holdFraction = Number($('hold').value) / 100, fromBeat = fromBeatNow(), toBeat = toBeatNow(), loopOn = $('loop').checked;
   if (!T.firstGroup(targets, fromBeat, toBeat, handsNow()).length) { setStatus(`${fromBar === toBar ? 'Nella battuta ' + fromBar : 'Dalla battuta ' + fromBar + ' alla ' + toBar} non ci sono note da suonare: scegli un'altra battuta.`); return; }
   $('chips').innerHTML = '';
   const keep = loopOn ? keepLaps : null; keepLaps = null;
   if (!keep) resetLaps();
   const loopGap = Math.min(4, Math.max(0, Math.floor(Number($('loopgap').value)) || 0));
-  loopRun = loopOn ? { lap: 0, recorded: false, p: null, a0: 0, scheduled: 0, bpm: Number($('bpm').value), tolMs, gap: loopGap, discarded: keep ? keep.discarded : 0, base: keep ? lapList.length : 0 } : null;
+  loopRun = loopOn ? { lap: 0, recorded: false, p: null, a0: 0, scheduled: 0, bpm: Number($('bpm').value), tolMs, holdFraction, gap: loopGap, discarded: keep ? keep.discarded : 0, base: keep ? lapList.length : 0 } : null;
   renderLaps();
   running = true;
   runEvents = []; runLog = []; runT0 = performance.now(); runOutLat = null; runCalibMs = Number($('calib').value) || 0; collectLog = true;
-  log(`Avvio: ${ex.name}, ${mode === 'timed' ? 'a tempo ' + Number($('bpm').value) + ' BPM, tolleranza ±' + tolMs + ' ms, calibrazione ' + Number($('calib').value) + ' ms, conta ' + $('countn').value : 'aspetta'}, dalla battuta ${fromBar} alla ${toBar}${loopOn ? ', in ripetizione (respiro ' + loopGap + ' battiti)' : ''}, metronomo ${$('metro').checked ? 'sì' : 'no'}, suono nel browser ${$('sound').checked ? 'sì' : 'no'}`);
+  log(`Avvio: ${ex.name}, ${mode === 'timed' ? 'a tempo ' + Number($('bpm').value) + ' BPM, tolleranza ±' + tolMs + ' ms, nota tenuta ' + Math.round(holdFraction * 100) + ' %, calibrazione ' + Number($('calib').value) + ' ms, conta ' + $('countn').value : 'aspetta'}, dalla battuta ${fromBar} alla ${toBar}${loopOn ? ', in ripetizione (respiro ' + loopGap + ' battiti)' : ''}, metronomo ${$('metro').checked ? 'sì' : 'no'}, suono nel browser ${$('sound').checked ? 'sì' : 'no'}`);
   syncButtons();
   showAttempt();
   showBeats(mode === 'timed');
@@ -151,7 +152,7 @@ async function start() {
       scheduleNotes($('plays').value, a0, beatMs, countBeats, fromBeat, toBeat, bpm);
     }
     countIn = { firstClickMs: firstClickMs - runCalibMs, beatMs, countBeats };
-    session = new T.TimedSession(targets, { bpm, startMs: firstClickMs + countBeats * beatMs - fromBeat * beatMs, tolMs, fromBeat, toBeat, hands: handsNow() });
+    session = new T.TimedSession(targets, { bpm, startMs: firstClickMs + countBeats * beatMs - fromBeat * beatMs, tolMs, holdFraction, fromBeat, toBeat, hands: handsNow() });
     setStatus(`${restartNote()}${loopOn ? `Giro ${lapNo()}: conta` : 'Conta'}… al «Via!» suona ${startLabel()}`);
     showCount(String(countBeats));
   }

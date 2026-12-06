@@ -260,8 +260,15 @@
   }
   const mxlFallback = (entries) => { const f = entries.find((e) => /\.(xml|musicxml)$/i.test(e.name) && !/^META-INF\//i.test(e.name)); return f ? f.name : null; };
 
+  // Quanti passi tenere di una lettura del cursore di OSMD: fino al primo ritorno a una battuta già letta (D.C., ritornello). Il giro dopo il salto non è nello spartito come stampato.
+  // measures = indice di battuta di ogni passo, in ordine di lettura.
+  function firstPassLength(measures) {
+    for (let i = 1; i < measures.length; i++) if (measures[i] < measures[i - 1]) return i;
+    return measures.length;
+  }
+
   return {
-    api: { SCORE_CATEGORIES, groupByCategory, checkMusicXml, padPickup, stripDoctype, SCORE_NAME_MAX, SCORE_BPM_MIN, SCORE_BPM_MAX, cleanScoreName, scoreNameProblem, suggestScoreName, uniqueScoreName, cleanScoreBpm, zipEntries, mxlRootPath, mxlFallback },
+    api: { SCORE_CATEGORIES, firstPassLength, groupByCategory, checkMusicXml, padPickup, stripDoctype, SCORE_NAME_MAX, SCORE_BPM_MIN, SCORE_BPM_MAX, cleanScoreName, scoreNameProblem, suggestScoreName, uniqueScoreName, cleanScoreBpm, zipEntries, mxlRootPath, mxlFallback },
     shared: {  },
   };
 });

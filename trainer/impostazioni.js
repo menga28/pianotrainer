@@ -49,6 +49,7 @@
     if (o.mode === 'wait' || o.mode === 'timed') out.mode = o.mode;
     if (inRange(o.bpm, 40, 160)) out.bpm = o.bpm;
     if (inRange(o.tol, 30, 250)) out.tol = o.tol;
+    if (isInt(o.hold, 0, 100)) out.hold = o.hold;
     if (inRange(o.calib, -1000, 1000)) out.calib = o.calib;
     if (inRange(o.count, 1, 8) && Number.isInteger(o.count)) out.count = o.count;
     if (['none', 'all', 'right', 'left'].includes(o.plays)) out.plays = o.plays;
@@ -57,13 +58,13 @@
     ['metro', 'sound', 'guide'].forEach((k) => { if (typeof o[k] === 'boolean') out[k] = o[k]; });
     if (KEYBOARD_SIZES.includes(o.keys)) out.keys = o.keys;
     if (typeof o.topic === 'string' && o.topic && o.topic.length <= 40) out.topic = o.topic;
-    if (o.tab === 'pratica' || o.tab === 'teoria' || o.tab === 'guida') out.tab = o.tab;
+    if (['pratica', 'teoria', 'ripasso', 'calendario', 'guida'].includes(o.tab)) out.tab = o.tab;
     // intervallo di battute (da 1), «Ripeti» con il suo respiro in battiti e la modalità informazioni; la fine prima dell'inizio si scarta
     if (isInt(o.fromBar, 1, 999)) out.fromBar = o.fromBar;
     if (isInt(o.toBar, 1, 999) && !(out.fromBar !== undefined && o.toBar < out.fromBar)) out.toBar = o.toBar;
     if (isInt(o.loopGap, 0, 4)) out.loopGap = o.loopGap;
     if (isInt(o.autoPct, 1, 100)) out.autoPct = o.autoPct;
-    ['loop', 'info', 'weak', 'autoRestart'].forEach((k) => { if (typeof o[k] === 'boolean') out[k] = o[k]; });
+    ['loop', 'info', 'weak', 'autoRestart', 'autoStart'].forEach((k) => { if (typeof o[k] === 'boolean') out[k] = o[k]; });
     if (isInt(o.metroBpm, METRO.bpmMin, METRO.bpmMax)) out.metroBpm = o.metroBpm;
     if (isInt(o.metroBeats, METRO.beatsMin, METRO.beatsMax)) out.metroBeats = o.metroBeats;
     if (isInt(o.goalRuns, ...WEEK_GOAL_LIMITS.runs)) out.goalRuns = o.goalRuns;
