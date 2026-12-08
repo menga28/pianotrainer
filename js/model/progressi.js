@@ -24,4 +24,5 @@ function updateScoreLabels() {
   });
   renderProgress();
   renderWeak();
+  if (tab === 'ripasso') refreshReadTrend();
 }

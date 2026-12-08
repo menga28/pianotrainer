@@ -66,7 +66,7 @@ function startReading() {
   catch (e) { console.error('[LETTURA] disegno fallito', e); reading = null; readSay('Non riesco a disegnare le note: ' + e.message); return; }
   reading = { notes, draw, session: new T.ReadSession(notes, performance.now()), stopped: false, opts: { clef: $('readclef').value, range: $('readrange').value, accidentals: $('readacc').checked } };
   readPending = '';
-  $('readgo').textContent = 'Ricomincia'; $('readstop').disabled = false; $('readresult').hidden = true; $('readtrend').hidden = true;
+  $('readgo').textContent = 'Ricomincia'; $('readstop').disabled = false; $('readresult').hidden = true; $('readtrend').hidden = true; $('readchart').hidden = true; readSel = null; readAsk = false; readSelNote = ''; renderReadSel();
   paintReading();
   readSay(`Nota 1 di ${notes.length}: premila sulla pianola o scrivi la lettera.`);
 }
@@ -110,7 +110,7 @@ function showReadResult(complete) {
 }
 
 // Registro delle letture (progress.reading, T.readRun): una voce per prova, con almeno T.READ_MIN_DONE note fatte; sale al server con gli altri progressi. Poi si mostra l'andamento del tempo per nota con le stesse impostazioni.
-//TODO: l'andamento è solo un testo (nessun grafico) e il tempo di lettura non entra nel Calendario
+//TODO: il tempo di lettura non entra nel Calendario
 function saveReading(complete) {
   const r = reading;
   if (r.saved) return;
@@ -121,12 +121,83 @@ function saveReading(complete) {
 }
 function showReadTrend(opts) {
   const box = $('readtrend'), t = T.readingTrend(progress.reading, opts);
-  if (!t) { box.hidden = true; return; }
+  if (!t) { box.hidden = true; $('readchart').hidden = true; readSel = null; readAsk = false; renderReadSel(); return; }
   const secs = (ms) => readSecs(ms);
   let text = `Con queste impostazioni hai ${progress.reading.filter((x) => x.clef === opts.clef && x.range === opts.range && x.acc === !!opts.accidentals).length} letture salvate. Ultime ${t.recent.n}: ${secs(t.recent.avgMs)} a nota, ${Math.round(t.recent.percent)}% al primo colpo.`;
   if (t.before) text += ` Le ${t.before.n} prima: ${secs(t.before.avgMs)} a nota (${t.change < 0 ? '−' : '+'}${Math.abs(Math.round(t.change * 100))}%${t.change < 0 ? ', più veloce' : ', più lento'}).`;
   box.textContent = text; box.hidden = false;
+  renderReadChart(opts);
 }
+
+// Grafico dell'andamento (T.readingSeries): due pannelli con lo stesso asse x (una lettura per punto, equidistanti), secondi a nota (più in basso = più veloce) e % al primo colpo (più in alto = meglio); cerchio vuoto = prova fermata prima della fine. Colori neutri: quelli semantici (verde, arancione, viola, rosso, blu) restano riservati alla prova a tempo.
+// Un clic (o Invio/Spazio) su un punto lo sceglie e sotto compare il riquadro con i suoi dati e «Elimina» (con conferma, T.removeReading lascia la lapide e la sincronizzazione la porta sul server).
+// readSel = `at` della lettura scelta; readAsk = chiesta la conferma; readSelNote = esito dell'ultima eliminazione.
+//TODO: non provato con uno storico lungo (60 punti), su telefono vero né con un lettore di schermo; l'eliminazione non si può annullare e non c'è un modo per eliminarne più d'una insieme
+let readSel = null, readAsk = false, readSelNote = '', readChartOpts = null;
+function renderReadChart(opts) {
+  readChartOpts = opts;
+  const box = $('readchart'), s = T.readingSeries(progress.reading, opts), n = s.length;
+  if (!n) { box.hidden = true; box.textContent = ''; return; }
+  if (readSel && !s.some((p) => p.at === readSel)) { readSel = null; readAsk = false; renderReadSel(); }
+  box.hidden = false;
+  const W = Math.min(700, Math.max(300, box.clientWidth || 640)), L = 38, R = 12, PH = W < 500 ? 96 : 110, GAP = 34, T0 = 18, H = T0 + PH + GAP + PH + 54;
+  const x = (i) => (n === 1 ? (L + W - R) / 2 : L + (i * (W - L - R)) / (n - 1));
+  const fmtD = (iso) => new Date(iso).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' });
+  const fmtDT = (iso) => new Date(iso).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const top = Math.max(1, Math.ceil(Math.max(...s.map((p) => p.avgMs)) / 1000)), lo = T.chartFloor(s.map((p) => p.percent));
+  const panel = (y0, title, val, vmin, vmax, ticks) => {
+    const y = (v) => y0 + PH - ((v - vmin) * PH) / (vmax - vmin);
+    const grid = ticks.map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#d1d5db" stroke-width="1"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join('');
+    const pts = s.map((p, i) => `${x(i)},${y(val(p))}`).join(' ');
+    const dots = s.map((p, i) => `<circle cx="${x(i)}" cy="${y(val(p))}" r="4.5" fill="${p.complete ? 'var(--ink)' : '#fff'}" stroke="var(--ink)" stroke-width="2" class="rcv"></circle>${p.at === readSel ? `<circle cx="${x(i)}" cy="${y(val(p))}" r="9" fill="none" stroke="var(--ink)" stroke-width="2"/>` : ''}`).join('');
+    return `<text class="rct" x="${L}" y="${y0 - 6}">${title}</text>${grid}<polyline fill="none" stroke="var(--ink)" stroke-width="2" points="${pts}"/>${dots}`;
+  };
+  const y1 = T0, y2 = T0 + PH + GAP, first = s[0], last = s[n - 1];
+  const tickT = top <= 2 ? [0, top / 2, top] : [0, Math.round(top / 2), top];
+  // Aree di tocco (≥ 44 px) trasparenti sopra i punti, una colonna per lettura, focalizzabili da tastiera.
+  const hits = s.map((p, i) => `<rect class="rcp" data-at="${p.at}" tabindex="0" role="button" aria-pressed="${p.at === readSel}" aria-label="Lettura del ${fmtDT(p.at)}: ${readSecs(p.avgMs)} a nota, ${Math.round(p.percent)}% al primo colpo. Premi per sceglierla e poterla eliminare" x="${x(i) - Math.max(10, Math.min(22, (W - L - R) / Math.max(1, n - 1) / 2))}" y="${T0}" width="${2 * Math.max(10, Math.min(22, (W - L - R) / Math.max(1, n - 1) / 2))}" height="${y2 + PH - T0}" fill="${p.at === readSel ? 'rgba(17,24,39,.08)' : 'transparent'}"><title>${fmtDT(p.at)} · ${readSecs(p.avgMs)} a nota · ${Math.round(p.percent)}% al primo colpo · ${p.done} note${p.complete ? '' : ' (fermata prima della fine)'}</title></rect>`).join('');
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="group" aria-label="${n} ${n === 1 ? 'lettura' : 'letture'} con queste impostazioni, dal ${fmtD(first.at)} al ${fmtD(last.at)}: tempo a nota da ${readSecs(first.avgMs)} a ${readSecs(last.avgMs)}, risposte giuste al primo colpo da ${Math.round(first.percent)}% a ${Math.round(last.percent)}%">` +
+    panel(y1, 'Secondi a nota (più in basso = più veloce)', (p) => p.avgMs / 1000, 0, top, tickT) +
+    panel(y2, '% giuste al primo colpo (più in alto = meglio)', (p) => p.percent, lo, 100, [...new Set([lo, Math.round((lo + 100) / 2), 100])]) +
+    hits +
+    `<text x="${L}" y="${H - 36}">${fmtD(first.at)}</text><text x="${W - R}" y="${H - 36}" text-anchor="end">${fmtD(last.at)}</text><text x="${L}" y="${H - 20}">${n} ${n === 1 ? 'lettura' : 'letture'} · cerchio vuoto = fermata prima della fine</text><text x="${L}" y="${H - 6}">Tocca un punto per scegliere o eliminare</text></svg>`;
+}
+function renderReadSel() {
+  const box = $('readsel');
+  box.textContent = '';
+  const p = readSel && T.readingSeries(progress.reading, readChartOpts).find((x) => x.at === readSel);
+  if (!p) {
+    box.hidden = !readSelNote;
+    if (readSelNote) { const e = document.createElement('p'); e.textContent = readSelNote; e.style.margin = '0'; box.appendChild(e); }
+    return;
+  }
+  const line = document.createElement('p');
+  line.textContent = `Lettura del ${new Date(p.at).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}: ${readSecs(p.avgMs)} a nota, ${Math.round(p.percent)}% al primo colpo, ${p.done} note${p.complete ? '' : ' (fermata prima della fine)'}.${readAsk ? ' Eliminarla davvero? Non si può annullare.' : ''}`;
+  const acts = document.createElement('div'); acts.className = 'acts';
+  const btn = (text, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; if (cls) b.className = cls; b.onclick = fn; acts.appendChild(b); return b; };
+  if (readAsk) { btn('Sì, elimina', '', deleteReading); btn('Annulla', 'stop', () => { readAsk = false; renderReadSel(); }); }
+  else { btn('Elimina', 'stop', () => { readAsk = true; renderReadSel(); }); btn('Chiudi', 'stop', () => pickReading(readSel)); }
+  box.append(line, acts); box.hidden = false;
+}
+function pickReading(at) {
+  readSel = readSel === at ? null : at; readAsk = false; readSelNote = '';
+  if (readChartOpts) renderReadChart(readChartOpts);
+  renderReadSel();
+  const g = readSel && [...$('readchart').querySelectorAll('[data-at]')].find((e) => e.dataset.at === readSel);
+  if (g) g.focus({ preventScroll: true });
+}
+function deleteReading() {
+  const at = readSel;
+  if (!at) return;
+  try { progress = T.removeReading(progress, at); }
+  catch (e) { console.error('[LETTURA] eliminazione fallita', e); readSelNote = 'Lettura non eliminata: ' + e.message; renderReadSel(); return; }
+  saveLocalProgress(); syncProgress();
+  readSel = null; readAsk = false; readSelNote = 'Lettura eliminata.';
+  showReadTrend(readChartOpts);
+  renderReadSel();
+}
+$('readchart').addEventListener('click', (e) => { const g = e.target.closest('[data-at]'); if (g) pickReading(g.dataset.at); });
+$('readchart').addEventListener('keydown', (e) => { const g = e.target.closest && e.target.closest('[data-at]'); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pickReading(g.dataset.at); } });
 
 $('readgo').onclick = startReading;
 $('readstop').onclick = readingStop;
@@ -144,4 +215,10 @@ addEventListener('keydown', (e) => {
   readingPress({ pc: k.pc, text: k.text }, e.timeStamp, 'Tastiera');
 });
 
-['readclef', 'readrange', 'readacc'].forEach((id) => $(id).addEventListener('change', () => showReadTrend({ clef: $('readclef').value, range: $('readrange').value, accidentals: $('readacc').checked })));
+// Andamento e grafico con le opzioni scelte: all'apertura della scheda, al cambio delle opzioni e quando i progressi arrivano dal server (non durante una prova).
+function refreshReadTrend() {
+  if (readingActive()) return;
+  readSelNote = '';
+  showReadTrend({ clef: $('readclef').value, range: $('readrange').value, accidentals: $('readacc').checked });
+}
+['readclef', 'readrange', 'readacc'].forEach((id) => $(id).addEventListener('change', refreshReadTrend));

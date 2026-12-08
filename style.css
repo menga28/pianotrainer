@@ -275,6 +275,18 @@
   .readstaff:empty { display: none; }
   .readresult { margin-top: 10px; padding: 10px 14px; border: 2px solid var(--ink); border-radius: 12px; background: #fff; }
   .readresult[hidden] { display: none; }
+  .readchart { max-width: 700px; margin: 6px 0 0; }
+  .readchart[hidden] { display: none; }
+  .readchart svg { display: block; width: 100%; height: auto; }
+  .readchart text { font-size: 11px; fill: var(--muted); font-family: inherit; }
+  .readchart .rct { font-weight: 700; fill: var(--ink); }
+  .readchart .rcp { cursor: pointer; outline: none; }
+  .readchart .rcp:focus-visible { stroke: var(--ink); stroke-width: 2; }
+  .readsel { max-width: 700px; margin: 8px 0 0; padding: 10px 14px; border: 2px solid var(--ink); border-radius: 12px; background: #fff; }
+  .readsel[hidden] { display: none; }
+  .readsel p { margin: 0 0 8px; }
+  .readsel .acts { display: flex; flex-wrap: wrap; gap: 8px; }
+  .readsel .acts button { min-height: 44px; }
   .qzbox { margin-top: 12px; padding: 14px 16px; border: 2px solid var(--ink); border-radius: 12px; background: #fff; }
   .qzbox[hidden] { display: none; }
   .qzprompt { margin-top: 4px; font-size: 20px; font-weight: 700; line-height: 1.35; }

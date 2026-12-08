@@ -164,8 +164,16 @@
     return { recent, before, change: before && before.avgMs > 0 ? (recent.avgMs - before.avgMs) / before.avgMs : null };
   }
 
+  // Punti del grafico dell'andamento: una lettura per punto { at, avgMs, percent, done, complete }, in ordine di data, solo con le stesse impostazioni (same = { clef, range, accidentals }; null = tutte), al massimo le ultime READ_CHART_MAX.
+  const READ_CHART_MAX = 60;
+  function readingSeries(list, same) {
+    return list.filter((r) => !same || (r.clef === same.clef && r.range === same.range && r.acc === !!same.accidentals))
+      .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).slice(-READ_CHART_MAX)
+      .map((r) => ({ at: r.at, avgMs: r.avgMs, percent: r.percent, done: r.done, complete: r.complete }));
+  }
+
   return {
-    api: { READ_RANGES, readingNotes, readingAnswerOk, readingKey, readingLabel, ReadSession, READ_MAX, READ_MIN_DONE, READ_WEIGHT_MAX, cleanReadRun, readRun, readingTrend, readingWeights },
+    api: { READ_CHART_MAX, readingSeries, READ_RANGES, readingNotes, readingAnswerOk, readingKey, readingLabel, ReadSession, READ_MAX, READ_MIN_DONE, READ_WEIGHT_MAX, cleanReadRun, readRun, readingTrend, readingWeights },
     shared: {},
   };
 });

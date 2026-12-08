@@ -10,7 +10,7 @@ function showTab(name) {
     $('tabbtn-' + n).setAttribute('aria-selected', String(n === name));
   });
   renderKeyboard();
-  if (name === 'ripasso') renderReviewTab();
+  if (name === 'ripasso') { renderReviewTab(); refreshReadTrend(); }
   if (name === 'calendario') renderCalendar();
   saveSettings();
   if (name === 'pratica' && scoreFailedHidden) { scoreFailedHidden = false; loadExercise(); }

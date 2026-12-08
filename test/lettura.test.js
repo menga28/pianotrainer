@@ -205,6 +205,25 @@ const lcg = (s) => () => (s = (s * 1664525 + 1013904223) % 4294967296) / 4294967
   assert.strictEqual(T.readingTrend(list.slice(0, 3), same).recent.n, 2, 'con 3 prove: l\'ultime 2 contro la prima');
 }
 
+// --- readingSeries: punti del grafico dell'andamento (una lettura per punto)
+{
+  const mkR = (i, avgMs, o = {}) => ({ at: new Date(Date.UTC(2026, 11, 1 + i)).toISOString(), clef: 'both', range: 'staff', acc: false, done: 16, complete: true, percent: 90, avgMs, totalMs: avgMs * 16, mistakes: 1, octaveErrors: 0, slowest: [], confusions: [], ...o });
+  const same = { clef: 'both', range: 'staff', accidentals: false };
+  assert.deepStrictEqual(T.readingSeries([], same), [], 'senza prove nessun punto');
+  const list = [8000, 7000, 6000, 5000].map((ms, i) => mkR(i, ms, { percent: 60 + 10 * i }));
+  const s = T.readingSeries(list, same);
+  assert.deepStrictEqual(s.map((p) => [p.at, p.avgMs, p.percent]), list.map((r) => [r.at, r.avgMs, r.percent]), 'un punto per lettura: data, ms a nota, % al primo colpo');
+  assert.deepStrictEqual(T.readingSeries([...list].reverse(), same), s, 'ordinate per data, non per posizione');
+  const mixed = [list[0], mkR(1, 100, { clef: 'treble' }), mkR(2, 100, { range: 'wide' }), mkR(3, 100, { acc: true }), list[1]];
+  assert.strictEqual(T.readingSeries(mixed, same).length, 2, 'le prove con altre impostazioni non contano');
+  assert.strictEqual(T.readingSeries(mixed, null).length, 5, 'senza filtro contano tutte');
+  assert.strictEqual(T.readingSeries([mkR(0, 3000, { complete: false, done: 6 })], same)[0].complete, false, 'si sa se la prova era completa');
+  const many = Array.from({ length: T.READ_CHART_MAX + 20 }, (_, i) => mkR(i, 3000 + i));
+  const cut = T.readingSeries(many, same);
+  assert.strictEqual(cut.length, T.READ_CHART_MAX, 'al massimo READ_CHART_MAX punti');
+  assert.strictEqual(cut[cut.length - 1].avgMs, many[many.length - 1].avgMs, 'restano le più recenti');
+}
+
 // --- Lettura adattiva: pesi per nota dallo storico e note scelte di conseguenza
 {
   const E = (i, per, o = {}) => ({ at: new Date(Date.UTC(2026, 11, 1, 10, i)).toISOString(), clef: 'both', range: 'staff', acc: false, done: per.length, complete: true, percent: 90, avgMs: 3000, totalMs: 1, mistakes: 0, octaveErrors: 0, slowest: [], confusions: [], per, ...o });

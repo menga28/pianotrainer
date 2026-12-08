@@ -7,7 +7,7 @@ const { targets, mk, at } = require('./ausili.js');
 {
   const run = (o) => Object.assign({ score: 'Scala di C', mode: 'timed', percent: 80, stars: 1, bpm: 60, at: '2026-12-04T10:00:00.000Z' }, o);
   const E = () => T.emptyProgress();
-  assert.deepStrictEqual(E(), { version: 1, records: {}, history: [], deleted: [], reading: [] });
+  assert.deepStrictEqual(E(), { version: 1, records: {}, history: [], deleted: [], reading: [], readingDeleted: [] });
   assert.notStrictEqual(E().records, E().records);
   assert.strictEqual(T.recordKey('Scala di C', 'timed'), 'timed|Scala di C');
   assert.notStrictEqual(T.recordKey('A', 'timed'), T.recordKey('A', 'wait'));
@@ -257,7 +257,7 @@ const { targets, mk, at } = require('./ausili.js');
     assert.strictEqual(big.log[big.log.length - 1], 'riga ' + (T.RUN_MAX.log + 9));
     assert.strictEqual(bad((l) => { l.notes = Array.from({ length: T.RUN_MAX.notes + 1 }, () => l.notes[0]); }), null);
     assert.strictEqual(bad((l) => { l.log = ['x'.repeat(1000)]; }).log[0].length, T.RUN_MAX.line);
-    assert.deepStrictEqual(Object.keys(T.emptyProgress()).sort(), ['deleted', 'history', 'reading', 'records', 'version']);
+    assert.deepStrictEqual(Object.keys(T.emptyProgress()).sort(), ['deleted', 'history', 'reading', 'readingDeleted', 'records', 'version']);
   }
 
   // tentativo scartato: `discarded` = 'auto' (riavvio automatico) o 'stop' (fermato o ricominciato); le note non ancora suonate restano 'pending'; valori sconosciuti si tolgono, la prova resta valida
@@ -763,4 +763,31 @@ const { targets, mk, at } = require('./ausili.js');
   const many = Array.from({ length: T.READ_MAX + 5 }, (_, i) => rd(i % 60, { at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString() }));
   big = T.sanitizeProgress({ version: 1, records: {}, history: [], reading: many });
   assert.strictEqual(big.reading.length, T.READ_MAX); assert.strictEqual(big.reading[big.reading.length - 1].at, many[many.length - 1].at, 'restano le più recenti');
+}
+
+// --- eliminare una lettura: lapide in readingDeleted (per `at`), come per le prove, perché l'unione per somma non la riporti indietro
+{
+  const rd = (i, o = {}) => ({ at: new Date(Date.UTC(2026, 11, 1, 10, i)).toISOString(), clef: 'both', range: 'staff', acc: false, done: 16, complete: true, percent: 90, avgMs: 5000 - i, totalMs: 80000, mistakes: 1, octaveErrors: 0, slowest: [], confusions: [], per: [], ...o });
+  const full = [1, 2, 3].reduce((p, i) => T.addReading(p, rd(i)), T.emptyProgress());
+  const p = T.removeReading(full, rd(2).at);
+  assert.deepStrictEqual(p.reading.map((x) => x.at), [rd(1).at, rd(3).at], 'la lettura esce dal registro');
+  assert.deepStrictEqual(p.readingDeleted, [rd(2).at], 'e lascia la lapide');
+  assert.strictEqual(full.reading.length, 3, 'l\'originale non cambia');
+  assert.deepStrictEqual(T.removeReading(p, rd(2).at), p, 'ripetuta non cambia nulla');
+  assert.deepStrictEqual(T.removeReading(full, rd(9).at).reading, full.reading, 'una data mai vista lascia solo la lapide');
+  assert.throws(() => T.removeReading(full, 'no'), /non valida/);
+  const old = T.mergeProgress(full, T.emptyProgress());
+  assert.deepStrictEqual(T.mergeProgress(p, old).reading.map((x) => x.at), [rd(1).at, rd(3).at], 'una copia vecchia non la riporta indietro');
+  assert.deepStrictEqual(T.mergeProgress(old, p), T.mergeProgress(p, old), 'unione indipendente dall\'ordine');
+  assert.deepStrictEqual(T.mergeProgress(p, p), p, 'idempotente');
+  assert.deepStrictEqual(T.sanitizeProgress({ version: 1, records: {}, history: [], reading: [rd(1), rd(2)], readingDeleted: [rd(2).at] }).reading.map((x) => x.at), [rd(1).at], 'anche chi legge dati con lapide e voce insieme');
+  assert.deepStrictEqual(T.sanitizeProgress({ version: 1, records: {}, history: [], readingDeleted: [rd(2).at, 'no', 5, null, rd(2).at] }).readingDeleted, [rd(2).at], 'lapidi non valide e doppie scartate');
+  assert.deepStrictEqual(T.sanitizeProgress({ version: 1, records: {}, history: [] }).readingDeleted, [], 'dati vecchi senza il campo');
+  const run = { score: 'Scala di C', mode: 'timed', percent: 80, stars: 1, bpm: 60, at: '2026-12-04T10:00:00.000Z' };
+  assert.deepStrictEqual(T.addRun(p, run).progress.readingDeleted, [rd(2).at], 'addRun tiene le lapidi');
+  assert.deepStrictEqual(T.removeRun(p, T.runId(run)).readingDeleted, [rd(2).at], 'removeRun tiene le lapidi');
+  assert.deepStrictEqual(T.addReading(p, rd(4)).readingDeleted, [rd(2).at], 'addReading tiene le lapidi');
+  const gone = Array.from({ length: T.READ_DELETED_MAX + 5 }, (_, i) => new Date(Date.UTC(2025, 0, 1, 0, i)).toISOString());
+  const cut = T.sanitizeProgress({ version: 1, records: {}, history: [], readingDeleted: gone }).readingDeleted;
+  assert.strictEqual(cut.length, T.READ_DELETED_MAX); assert.strictEqual(cut[cut.length - 1], gone[gone.length - 1], 'restano le più recenti');
 }
