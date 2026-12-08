@@ -96,7 +96,7 @@ const { refChordNames, refBassName, refRootNames } = require('./ausili.js');
   assert.strictEqual(T.chordMidis(48, 'xyz'), null);
   // chordInfo(classe di altezza della tonica 0-11, tipo): nomi in lettere e sillabe (una lettera per grado, senza ottava; pitches con l'ottava) e note intorno al Do centrale
   assert.deepStrictEqual(T.chordInfo(0, 'maj'), { symbol: 'C', rootName: 'C', nameIt: 'Do maggiore', midis: [60, 64, 67], notes: ['C', 'E', 'G'], notesIt: ['Do', 'Mi', 'Sol'], pitches: ['C4', 'E4', 'G4'], inversion: 0, inversionIt: 'stato fondamentale', readAs: null });
-  // terzo argomento: MIDI del Do da cui parte la tonica (default 60); 48 = ottava del basso, come l'accordo C3 E3 G3 di «Mouse in the House»
+  // terzo argomento: MIDI del Do da cui parte la tonica (default 60); 48 = ottava del basso, come un accordo C3 E3 G3 del basso
   assert.deepStrictEqual(T.chordInfo(0, 'maj', 48).midis, [48, 52, 55]);
   assert.deepStrictEqual(T.chordInfo(9, 'min', 48).midis, T.chordInfo(9, 'min').midis.map((m) => m - 12));
   assert.strictEqual(T.chordInfo(0, 'maj', 48).symbol, 'C');

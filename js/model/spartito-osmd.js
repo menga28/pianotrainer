@@ -17,7 +17,7 @@ function stepsFromOsmd(osmd) {
   }
   cur.reset(); cur.hide();
   // OSMD segue «D.C. al Fine» e i ritornelli: il giro dopo il salto non si legge (lo spartito resta come stampato)
-  //TODO: il giro del «D.C. al Fine» (battute 1-8 di Dinah dopo la 16) non si suona né si valuta: serve un calendario di passi con ripresa (fase 2)
+  //TODO: il giro dopo un «D.C. al Fine» (ripresa dall'inizio fino a «Fine») non si suona né si valuta: serve un calendario di passi con ripresa (fase 2)
   const n = T.firstPassLength(info.map((x) => x.measure));
   steps.length = n; info.length = n;
   return { steps, info };
@@ -51,7 +51,7 @@ async function loadOsmd(entry, seq) {
   await osmd.load(xml);
   if (seq !== loadSeq) return null;
   osmd.EngravingRules.MinimumStaffLineDistance = 12; // tra i righi stanno i due nomi sotto la melodia e la sigla sopra l'accordo di sinistra: con meno spazio si coprono
-  osmd.EngravingRules.MinimumDistanceBetweenSystems = 12; // tra due righe di sistema stanno i nomi sotto il basso (anche impilati su 3 righe, es. Dinah) e «Fine»/«D.C. al Fine»: OSMD non conosce i nomi e li lascerebbe toccare «Fine»
+  osmd.EngravingRules.MinimumDistanceBetweenSystems = 12; // tra due righe di sistema stanno i nomi sotto il basso (anche impilati su 3 righe) e «Fine»/«D.C. al Fine»: OSMD non conosce i nomi e li lascerebbe toccare «Fine»
   osmd.EngravingRules.NewSystemAtXMLNewSystemAttribute = true;
   osmd.EngravingRules.StretchLastSystemLine = true;
   osmdW = box.clientWidth;

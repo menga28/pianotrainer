@@ -22,7 +22,7 @@ function revealChord() {
   if (el) revealIn(box, el);
 }
 
-// Pentagramma dell'accordo scelto: le sue note impilate (si suonano insieme) nella chiave data ('bass' = mano sinistra, come in «Mouse in the House»; 'treble'), con la sigla sopra, dentro box.
+// Pentagramma dell'accordo scelto: le sue note impilate (si suonano insieme) nella chiave data ('bass' = mano sinistra, come l'accordo di accompagnamento negli spartiti con due righi; 'treble'), con la sigla sopra, dentro box.
 function renderChordStaff(info, clef, box) {
   box.innerHTML = '';
   try {

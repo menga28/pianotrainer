@@ -1,2 +1,6 @@
 data/
 __pycache__/
+
+# Spartiti importati dall'utente (+ nella pagina): restano sul computer, non nel repository
+spartiti/miei/*
+!spartiti/miei/.gitkeep
